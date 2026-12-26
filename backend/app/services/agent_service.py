@@ -1507,6 +1507,7 @@ async def _chat_with_agent(
                     "For example, biryani, dosa, paneer, or curry."
                 )
 
+            
             # -----------------------------------------
             # 13. SEARCH RESTAURANTS
             # -----------------------------------------
@@ -1553,10 +1554,12 @@ async def _chat_with_agent(
                         "restaurants",
                         "results",
                         "items"
-                    )[:6]
+                    )
 
                     suitable_restaurants = []
                     menus = []
+
+                    price_limit = extract_price_limit(text)
 
                     for restaurant in restaurants:
 
@@ -1576,6 +1579,12 @@ async def _chat_with_agent(
                             }
                         )
 
+                        if (
+                            isinstance(menu, dict)
+                            and menu.get("status") == "error"
+                        ):
+                            continue
+
                         dishes = get_items(
                             menu,
                             "dishes",
@@ -1583,9 +1592,24 @@ async def _chat_with_agent(
                             "items"
                         )
 
-                        if dishes:
+                        eligible_dishes = get_dietary_eligible_dishes(
+                            dishes,
+                            user,
+                            text
+                        )
+
+                        if price_limit is not None:
+                            eligible_dishes = [
+                                dish for dish in eligible_dishes
+                                if get_dish_price(dish) is not None
+                                and get_dish_price(dish) <= price_limit
+                            ]
+
+                        if eligible_dishes:
                             suitable_restaurants.append(restaurant)
-                            menus.append(menu)
+                            menus.append({
+                                "dishes": eligible_dishes
+                            })
 
                     reply = format_restaurants(
                         suitable_restaurants,
@@ -1595,17 +1619,21 @@ async def _chat_with_agent(
                     if not reply:
 
                         reply = (
-                            f"I searched open restaurants in {city}, "
-                            "but couldn't retrieve available menu items. "
-                            "Please try again."
+                            f"I couldn't find open restaurants in {city} "
+                            "with dishes matching your dietary, allergen, "
+                            "and price restrictions. Please try another "
+                            "budget or search."
                         )
 
                     else:
 
                         reply = (
                             f"Here are restaurants and menu items "
-                            f"available in {city}:\n\n{reply}"
+                            f"available in {city} that match your "
+                            "dietary and price requirements:\n\n"
+                            f"{reply}"
                         )
+
 
             # -----------------------------------------
             # 14. UNSUPPORTED REQUEST
