@@ -492,10 +492,24 @@ def get_dietary_eligible_dishes(dishes, user, message=""):
     return eligible
 
 
+
 def is_food_request(message):
-    """Recognize common natural-language food requests."""
+    """Recognize dish requests, not restaurant discovery requests."""
 
     lowered = message.lower().strip()
+
+    # Restaurant discovery must never be treated as a dish request.
+    restaurant_phrases = (
+        "restaurant",
+        "restaurants",
+        "places to eat",
+        "where can i eat",
+        "find a place",
+        "recommend a place",
+    )
+
+    if any(phrase in lowered for phrase in restaurant_phrases):
+        return False
 
     explicit_phrases = (
         "i want",
@@ -512,10 +526,7 @@ def is_food_request(message):
         "for one"
     )
 
-    if any(
-        phrase in lowered
-        for phrase in explicit_phrases
-    ):
+    if any(phrase in lowered for phrase in explicit_phrases):
         return True
 
     food_terms = {
@@ -525,24 +536,12 @@ def is_food_request(message):
         "egg", "noodles", "fried", "curry",
         "dessert", "sweet", "cake", "chinese",
         "pizza", "burger", "salad", "sandwich",
-        "thali", "roti", "naan", "dal",
-        "vegetarian", "jain", "gluten", "dairy",
-        "soy", "peanut"
+        "thali", "roti", "naan", "dal"
     }
 
     words = set(normalize_text(lowered).split())
 
-    if words.intersection(food_terms):
-        return True
-
-    return bool(
-        re.search(
-            r"^\s*(?:a|an)\s+"
-            r"(?:vegetarian|jain|nonveg|non veg|chinese|indian)?\s*"
-            r"(?:dinner|lunch|breakfast|dessert|meal|food)\b",
-            lowered
-        )
-    )
+    return bool(words.intersection(food_terms))
 
 
 def find_dish_matches(message, dishes, user):
