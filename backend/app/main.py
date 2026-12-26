@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+from app.mcp_server import mcp
 from fastapi import FastAPI, HTTPException, Query, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -26,10 +28,20 @@ from app.services.commerce_service import (
 # APPLICATION INITIALIZATION
 # --------------------------------------------------
 
+mcp_app = mcp.streamable_http_app()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with mcp.session_manager.run():
+        yield
+
+
 app = FastAPI(
     title="Twiggy Genie Commerce API",
     description="Authenticated AI-powered food delivery API",
-    version="5.0.0"
+    version="5.0.0",
+    lifespan=lifespan
 )
 
 app.add_middleware(
@@ -454,3 +466,9 @@ def advance_order_api(
             status_code=400,
             detail=str(error)
         )
+
+# --------------------------------------------------
+# MCP SERVER
+# --------------------------------------------------
+
+app.mount("/", mcp_app)

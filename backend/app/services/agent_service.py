@@ -8,9 +8,9 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
 
-# ---------------------------------------------------------
+# =========================================================
 # CONFIGURATION
-# ---------------------------------------------------------
+# =========================================================
 
 BACKEND_DIR = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -20,19 +20,20 @@ load_dotenv(os.path.join(BACKEND_DIR, ".env"))
 
 MCP_URL = os.getenv(
     "TWIGGY_MCP_URL",
-    "http://127.0.0.1:8001/mcp"
+    "http://127.0.0.1:8010/mcp"
 )
 
 PENDING_CONFIRMATIONS = {}
+PENDING_ALTERNATIVES = {}
 LAST_ORDER_IDS = {}
 
 
-# ---------------------------------------------------------
+# =========================================================
 # MCP RESPONSE HELPERS
-# ---------------------------------------------------------
+# =========================================================
 
 def parse_tool_result(result):
-    """Convert MCP results into Python data without raising tool errors."""
+    """Convert MCP results into Python data."""
 
     structured = getattr(result, "structuredContent", None)
 
@@ -59,10 +60,8 @@ def parse_tool_result(result):
                 "message",
                 "The requested operation was rejected."
             )
-        elif isinstance(data, list) and data:
-            message = str(data[0])
         else:
-            message = str(data) or "The requested operation was rejected."
+            message = str(data)
 
         return {
             "status": "error",
@@ -75,12 +74,16 @@ def parse_tool_result(result):
 async def call_tool(session, name, arguments=None):
     """Call an authenticated MCP tool."""
 
-    result = await session.call_tool(name, arguments or {})
+    result = await session.call_tool(
+        name,
+        arguments or {}
+    )
+
     return parse_tool_result(result)
 
 
 def get_items(data, *keys):
-    """Extract lists from MCP tool responses."""
+    """Extract a list from an MCP response."""
 
     if isinstance(data, list):
         return data
@@ -95,7 +98,26 @@ def get_items(data, *keys):
     return []
 
 
+def format_result(result):
+    """Format MCP responses for the chat interface."""
+
+    if isinstance(result, dict) and result.get("status") == "error":
+        return result.get(
+            "message",
+            "The requested operation could not be completed."
+        )
+
+    return json.dumps(
+        result,
+        ensure_ascii=False,
+        indent=2,
+        default=str
+    )
+
+
 def format_restaurants(restaurants, menus):
+    """Format restaurant names and available dishes."""
+
     lines = []
 
     for restaurant, menu_data in zip(restaurants, menus):
@@ -143,28 +165,547 @@ def format_restaurants(restaurants, menus):
     return "\n".join(lines)
 
 
-def format_result(result):
-    """Format a tool result for chat display."""
+# =========================================================
+# NATURAL LANGUAGE HELPERS
+# =========================================================
 
-    if isinstance(result, dict) and result.get("status") == "error":
-        return result.get(
-            "message",
-            "The requested operation could not be completed."
+def normalize_text(value):
+    """Normalize text for matching."""
+
+    text = str(value).lower()
+
+    text = re.sub(
+        r"[^a-z0-9]+",
+        " ",
+        text
+    )
+
+    return text.strip()
+
+
+def normalize_word(word):
+    """Basic singular normalization."""
+
+    if word.endswith("ies") and len(word) > 4:
+        return word[:-3] + "y"
+
+    if word.endswith("s") and len(word) > 3:
+        return word[:-1]
+
+    return word
+
+
+def extract_quantity(message):
+    """Extract an explicitly requested quantity."""
+
+    text = message.lower()
+
+    word_numbers = {
+        "one": 1,
+        "two": 2,
+        "three": 3,
+        "four": 4,
+        "five": 5,
+        "six": 6,
+        "seven": 7,
+        "eight": 8,
+        "nine": 9,
+        "ten": 10,
+    }
+
+    quantity_text = re.sub(
+        r"(?:under|below|within|max(?:imum)?|less than)"
+        r"\s*(?:rs\.?|inr|₹)?\s*\d+",
+        " ",
+        text
+    )
+
+    quantity_text = re.sub(
+        r"\b\d+\s*(?:minutes?|mins?|hours?|hrs?)\b",
+        " ",
+        quantity_text
+    )
+
+    match = re.search(
+        r"\b(?:for|quantity)\s+(\d+)\b",
+        quantity_text
+    )
+
+    if match:
+        return max(1, min(int(match.group(1)), 20))
+
+    match = re.search(
+        r"\b(?:for|quantity)\s+"
+        r"(one|two|three|four|five|six|seven|eight|nine|ten)\b",
+        quantity_text
+    )
+
+    if match:
+        return word_numbers[match.group(1)]
+
+    match = re.search(
+        r"\b(one|two|three|four|five|six|seven|eight|nine|ten)\s+"
+        r"(?=[a-z])",
+        quantity_text
+    )
+
+    if match:
+        return word_numbers[match.group(1)]
+
+    match = re.search(
+        r"\b(\d+)\s+(?=[a-z])",
+        quantity_text
+    )
+
+    if match:
+        return max(1, min(int(match.group(1)), 20))
+
+    return 1
+
+
+def extract_price_limit(message):
+    """Extract an optional maximum dish price."""
+
+    match = re.search(
+        r"(?:under|below|within|max(?:imum)?|less than)"
+        r"\s*(?:rs\.?|inr|₹)?\s*(\d+)",
+        message.lower()
+    )
+
+    if match:
+        return int(match.group(1))
+
+    return None
+
+
+def extract_requested_food_words(message):
+    """Extract actual dish-name words, not preferences."""
+
+    ignored_words = {
+        "i", "want", "would", "like", "please",
+        "order", "get", "me", "some", "food",
+        "dish", "for", "under", "below", "within",
+        "maximum", "max", "less", "than",
+        "something", "nice", "spicy", "light",
+        "lunch", "dinner", "breakfast",
+        "vegetarian", "restaurant", "restaurants",
+        "find", "recommend", "a", "an", "the",
+        "and", "to", "my", "can", "have",
+        "need", "give", "one", "two", "three",
+        "four", "five", "six", "seven", "eight",
+        "nine", "ten", "rs", "inr",
+        "quantity", "plates", "plate", "pieces",
+        "piece", "orders", "without", "dairy",
+        "gluten", "free", "peanut", "peanuts",
+        "soy", "egg", "eggs", "shellfish",
+        "tree", "nut", "nuts", "arrives",
+        "arrive", "minutes", "minute", "mins",
+        "jain", "nonveg", "non", "veg",
+        "whatever", "they", "recommend",
+        "chinese", "indian", "food",
+        "allergic", "allergy", "allergies",
+        "am", "is", "are", "to"
+    }
+
+    words = set(normalize_text(message).split())
+
+    return {
+        normalize_word(word)
+        for word in words
+        if word not in ignored_words
+        and not word.isdigit()
+    }
+
+
+def parse_allergens(value):
+    """Normalize allergen data from lists or strings."""
+
+    if isinstance(value, str):
+        values = re.split(r"[;,]", value)
+    elif isinstance(value, list):
+        values = value
+    else:
+        values = []
+
+    return {
+        str(item).strip().lower().replace(" ", "_")
+        for item in values
+        if str(item).strip()
+    }
+
+
+def extract_request_allergens(message):
+    """
+    Extract allergens explicitly mentioned in the current request.
+
+    These restrictions are added to the user's saved profile
+    restrictions. They never replace profile restrictions.
+    """
+
+    text = normalize_text(message)
+
+    allergen_patterns = {
+        "dairy": (
+            r"\bdairy\b",
+            r"\bmilk\b",
+            r"\blactose\b",
+            r"\bcheese\b",
+            r"\bbutter\b"
+        ),
+        "gluten": (
+            r"\bgluten\b",
+            r"\bwheat\b"
+        ),
+        "peanut": (
+            r"\bpeanut\b",
+            r"\bpeanuts\b"
+        ),
+        "tree_nut": (
+            r"\btree nut\b",
+            r"\btree nuts\b",
+            r"\balmond\b",
+            r"\bcashew\b",
+            r"\bwalnut\b",
+            r"\bpistachio\b"
+        ),
+        "soy": (
+            r"\bsoy\b",
+            r"\bsoya\b"
+        ),
+        "egg": (
+            r"\begg\b",
+            r"\beggs\b"
+        ),
+        "shellfish": (
+            r"\bshellfish\b",
+            r"\bprawn\b",
+            r"\bprawns\b",
+            r"\bshrimp\b",
+            r"\bcrab\b",
+            r"\blobster\b"
+        )
+    }
+
+    detected = set()
+
+    for allergen, patterns in allergen_patterns.items():
+
+        if any(
+            re.search(pattern, text)
+            for pattern in patterns
+        ):
+            detected.add(allergen)
+
+    return detected
+
+
+def is_true(value):
+    """Safely interpret boolean values."""
+
+    if isinstance(value, bool):
+        return value
+
+    return str(value).strip().lower() in {
+        "true",
+        "1",
+        "yes",
+        "y"
+    }
+
+
+def get_dish_price(dish):
+    """Read a valid dish price."""
+
+    try:
+        return float(dish.get("price", 0))
+    except (TypeError, ValueError):
+        return None
+
+
+def get_dietary_eligible_dishes(dishes, user, message=""):
+    """
+    Apply saved profile and current-request restrictions.
+    """
+
+    diet = str(
+        user.get("diet", "veg")
+    ).strip().lower()
+
+    lowered = message.lower()
+
+    if re.search(r"\bjain\b", lowered):
+        diet = "jain"
+
+    elif re.search(
+        r"\bvegetarian\b|\bveg\b",
+        lowered
+    ):
+        diet = "veg"
+
+    restricted_allergens = parse_allergens(
+        user.get("allergens", [])
+    )
+
+    request_allergens = extract_request_allergens(message)
+
+    restricted_allergens.update(request_allergens)
+
+    eligible = []
+
+    for dish in dishes:
+
+        if not isinstance(dish, dict):
+            continue
+
+        veg_type = str(
+            dish.get("veg_type", "")
+        ).strip().lower()
+
+        if diet == "veg" and veg_type != "veg":
+            continue
+
+        if diet == "jain":
+
+            if veg_type != "veg":
+                continue
+
+            if not is_true(dish.get("jain_friendly", False)):
+                continue
+
+        if diet == "eggetarian" and veg_type == "nonveg":
+            continue
+
+        dish_allergens = parse_allergens(
+            dish.get("allergens", [])
         )
 
-    return json.dumps(
-        result,
-        ensure_ascii=False,
-        indent=2,
-        default=str
+        if restricted_allergens.intersection(dish_allergens):
+            continue
+
+        price = get_dish_price(dish)
+
+        if price is None:
+            continue
+
+        eligible.append(dish)
+
+    return eligible
+
+
+def is_food_request(message):
+    """Recognize common natural-language food requests."""
+
+    lowered = message.lower().strip()
+
+    explicit_phrases = (
+        "i want",
+        "i would like",
+        "i'd like",
+        "order ",
+        "get me",
+        "give me",
+        "can i have",
+        "i need",
+        "i want to order",
+        "please",
+        "for two",
+        "for one"
+    )
+
+    if any(
+        phrase in lowered
+        for phrase in explicit_phrases
+    ):
+        return True
+
+    food_terms = {
+        "biryani", "paneer", "dosa", "idli",
+        "sambar", "upma", "khichdi", "rice",
+        "chicken", "mutton", "prawn", "fish",
+        "egg", "noodles", "fried", "curry",
+        "dessert", "sweet", "cake", "chinese",
+        "pizza", "burger", "salad", "sandwich",
+        "thali", "roti", "naan", "dal",
+        "vegetarian", "jain", "gluten", "dairy",
+        "soy", "peanut"
+    }
+
+    words = set(normalize_text(lowered).split())
+
+    if words.intersection(food_terms):
+        return True
+
+    return bool(
+        re.search(
+            r"^\s*(?:a|an)\s+"
+            r"(?:vegetarian|jain|nonveg|non veg|chinese|indian)?\s*"
+            r"(?:dinner|lunch|breakfast|dessert|meal|food)\b",
+            lowered
+        )
     )
 
 
+def find_dish_matches(message, dishes, user):
+    """Find dishes using requested dish-name words."""
+
+    requested_words = extract_requested_food_words(message)
+
+    price_limit = extract_price_limit(message)
+
+    eligible = get_dietary_eligible_dishes(
+        dishes,
+        user,
+        message
+    )
+
+    matches = []
+
+    for dish in eligible:
+
+        dish_name = normalize_text(
+            dish.get("name", "")
+        )
+
+        dish_words = {
+            normalize_word(word)
+            for word in dish_name.split()
+        }
+
+        if requested_words:
+
+            if not requested_words.issubset(dish_words):
+                continue
+
+        price = get_dish_price(dish)
+
+        if price_limit is not None and price > price_limit:
+            continue
+
+        matches.append(dish)
+
+    def recommendation_score(dish):
+
+        price = get_dish_price(dish) or 0
+
+        try:
+            rating = float(dish.get("rating", 0))
+        except (TypeError, ValueError):
+            rating = 0
+
+        try:
+            prep = float(dish.get("prep_minutes", 999))
+        except (TypeError, ValueError):
+            prep = 999
+
+        if "light" in message.lower():
+            return (prep, price, -rating)
+
+        return (-rating, price, prep)
+
+    matches.sort(key=recommendation_score)
+
+    return matches
+
+
+def is_alternative_acceptance(message):
+    """Recognize a positive reply to an alternatives question."""
+
+    text = normalize_text(message)
+
+    accepted_phrases = (
+        "yes",
+        "yes please",
+        "yes show alternatives",
+        "yes show me alternatives",
+        "show alternatives",
+        "show me alternatives",
+        "show suitable alternatives",
+        "show me suitable alternatives",
+        "yes show suitable alternatives",
+        "yes show me suitable alternatives",
+        "suitable alternatives",
+        "please show alternatives",
+        "find alternatives",
+        "show other dishes",
+        "show me other dishes",
+        "other options",
+        "show other options"
+    )
+
+    return text in accepted_phrases
+
+
+def is_alternative_decline(message):
+    """Recognize a negative reply to an alternatives question."""
+
+    text = normalize_text(message)
+
+    return text in {
+        "no",
+        "no thanks",
+        "no thank you",
+        "not now",
+        "cancel",
+        "never mind",
+        "nevermind"
+    }
+
+
+def get_safe_alternatives(dishes, user, original_message):
+    """
+    Find alternatives using the original dietary and allergen
+    restrictions, without requiring the original exact dish words.
+    """
+
+    eligible = get_dietary_eligible_dishes(
+        dishes,
+        user,
+        original_message
+    )
+
+    price_limit = extract_price_limit(original_message)
+
+    alternatives = []
+
+    for dish in eligible:
+
+        price = get_dish_price(dish)
+
+        if price is None:
+            continue
+
+        if price_limit is not None and price > price_limit:
+            continue
+
+        alternatives.append(dish)
+
+    def score(dish):
+
+        try:
+            rating = float(dish.get("rating", 0))
+        except (TypeError, ValueError):
+            rating = 0
+
+        try:
+            prep = float(dish.get("prep_minutes", 999))
+        except (TypeError, ValueError):
+            prep = 999
+
+        price = get_dish_price(dish) or 0
+
+        return (-rating, prep, price)
+
+    alternatives.sort(key=score)
+
+    return alternatives
+
+
+# =========================================================
+# ORDER HELPERS
+# =========================================================
+
 def get_preview_total(result):
-    """
-    Extract the total from either a top-level response
-    or the nested preview returned by preview_order.
-    """
+    """Extract the total from an order preview."""
 
     if not isinstance(result, dict):
         return 0
@@ -188,11 +729,8 @@ def get_preview_total(result):
         return 0
 
 
-# ---------------------------------------------------------
-# MESSAGE HELPERS
-# ---------------------------------------------------------
-
 def is_confirmation(message):
+    """Recognize explicit order confirmation messages."""
 
     return message.strip().lower() in {
         "yes",
@@ -211,7 +749,7 @@ def is_confirmation(message):
 
 
 def extract_order_id(message):
-    """Extract a complete order ID."""
+    """Extract an order ID."""
 
     match = re.search(
         r"\bORD-[A-Za-z0-9-]+\b",
@@ -242,9 +780,106 @@ def extract_placed_order_id(result):
     return None
 
 
-# ---------------------------------------------------------
+def format_dish_recommendations(dishes, limit=5):
+    """Format recommendations without adding them to the cart."""
+
+    lines = []
+
+    for dish in dishes[:limit]:
+
+        name = dish.get("name", "Dish")
+
+        dish_id = dish.get(
+            "id",
+            dish.get("dish_id", "")
+        )
+
+        price = get_dish_price(dish)
+
+        rating = dish.get("rating")
+
+        line = f"- **{name}**"
+
+        if price is not None:
+            line += f" — ₹{price:.2f}"
+
+        if rating is not None:
+            line += f" — Rating: {rating}"
+
+        if dish_id:
+            line += f" — ID: {dish_id}"
+
+        lines.append(line)
+
+    return "\n".join(lines)
+
+
+async def search_all_open_dishes(session, city):
+    """Retrieve dishes from open restaurants in the user's city."""
+
+    restaurant_data = await call_tool(
+        session,
+        "search_restaurants",
+        {
+            "city": city,
+            "open_only": True
+        }
+    )
+
+    if (
+        isinstance(restaurant_data, dict)
+        and restaurant_data.get("status") == "error"
+    ):
+        return [], restaurant_data
+
+    restaurants = get_items(
+        restaurant_data,
+        "restaurants",
+        "results",
+        "items"
+    )
+
+    all_dishes = []
+
+    for restaurant in restaurants:
+
+        restaurant_id = restaurant.get(
+            "id",
+            restaurant.get("restaurant_id")
+        )
+
+        if not restaurant_id:
+            continue
+
+        menu = await call_tool(
+            session,
+            "get_menu",
+            {
+                "restaurant_id": restaurant_id
+            }
+        )
+
+        if (
+            isinstance(menu, dict)
+            and menu.get("status") == "error"
+        ):
+            continue
+
+        dishes = get_items(
+            menu,
+            "dishes",
+            "menu",
+            "items"
+        )
+
+        all_dishes.extend(dishes)
+
+    return all_dishes, None
+
+
+# =========================================================
 # INTERNAL CHAT FUNCTION
-# ---------------------------------------------------------
+# =========================================================
 
 async def _chat_with_agent(
     message: str,
@@ -252,7 +887,7 @@ async def _chat_with_agent(
     access_token: str,
     conversation_id: str = None
 ):
-    """Local deterministic assistant using authenticated MCP tools."""
+    """Local assistant using authenticated MCP tools."""
 
     if not message or not message.strip():
         raise ValueError("Message cannot be empty.")
@@ -289,11 +924,12 @@ async def _chat_with_agent(
 
             await session.initialize()
 
-            # --------------------------------
-            # 1. HIGH-VALUE ORDER CONFIRMATION
-            # --------------------------------
-
             pending = PENDING_CONFIRMATIONS.get(user_id)
+            pending_alternatives = PENDING_ALTERNATIVES.get(user_id)
+
+            # -----------------------------------------
+            # 1. HIGH-VALUE ORDER CONFIRMATION
+            # -----------------------------------------
 
             if (
                 pending
@@ -317,6 +953,7 @@ async def _chat_with_agent(
                 ):
 
                     PENDING_CONFIRMATIONS.pop(user_id, None)
+                    PENDING_ALTERNATIVES.pop(user_id, None)
 
                     order_id = extract_placed_order_id(result)
 
@@ -325,11 +962,17 @@ async def _chat_with_agent(
 
                 reply = format_result(result)
 
-            # --------------------------------
+            # -----------------------------------------
             # 2. NORMAL ORDER CONFIRMATION
-            # --------------------------------
+            # -----------------------------------------
 
-            elif is_confirmation(text):
+            elif (
+                is_confirmation(text)
+                and (
+                    pending is not None
+                    or pending_alternatives is None
+                )
+            ):
 
                 if not pending:
 
@@ -356,6 +999,7 @@ async def _chat_with_agent(
                     ):
 
                         PENDING_CONFIRMATIONS.pop(user_id, None)
+                        PENDING_ALTERNATIVES.pop(user_id, None)
 
                         order_id = extract_placed_order_id(result)
 
@@ -364,9 +1008,86 @@ async def _chat_with_agent(
 
                     reply = format_result(result)
 
-            # --------------------------------
-            # 3. TRACK ORDER
-            # --------------------------------
+            # -----------------------------------------
+            # 3. ALTERNATIVE RESPONSE
+            # -----------------------------------------
+
+            elif (
+                pending_alternatives is not None
+                and is_alternative_acceptance(text)
+            ):
+
+                original_message = pending_alternatives["message"]
+                original_user = pending_alternatives["user"]
+
+                city = original_user.get("city") or "Hyderabad"
+
+                all_dishes, search_error = await search_all_open_dishes(
+                    session,
+                    city
+                )
+
+                if search_error:
+
+                    reply = format_result(search_error)
+
+                else:
+
+                    alternatives = get_safe_alternatives(
+                        all_dishes,
+                        original_user,
+                        original_message
+                    )
+
+                    PENDING_ALTERNATIVES.pop(user_id, None)
+
+                    if not alternatives:
+
+                        reply = (
+                            "I couldn't find any suitable alternatives "
+                            "that satisfy your original dietary and "
+                            "allergen restrictions. I won't recommend "
+                            "or add an unsafe dish. You can try another "
+                            "food preference."
+                        )
+
+                    else:
+
+                        recommendations = format_dish_recommendations(
+                            alternatives,
+                            limit=5
+                        )
+
+                        reply = (
+                            "Here are some suitable alternatives. "
+                            "I have kept your original dietary and "
+                            "allergen restrictions in place:\n\n"
+                            f"{recommendations}\n\n"
+                            "I have not added anything to your cart. "
+                            "Tell me which dish you would like, "
+                            "or provide its dish ID."
+                        )
+
+            # -----------------------------------------
+            # 4. DECLINE ALTERNATIVES
+            # -----------------------------------------
+
+            elif (
+                pending_alternatives is not None
+                and is_alternative_decline(text)
+            ):
+
+                PENDING_ALTERNATIVES.pop(user_id, None)
+
+                reply = (
+                    "No problem. I haven't added anything to your cart. "
+                    "Tell me whenever you would like to search for "
+                    "something else."
+                )
+
+            # -----------------------------------------
+            # 5. TRACK ORDER
+            # -----------------------------------------
 
             elif "track" in lowered or "status" in lowered:
 
@@ -387,16 +1108,14 @@ async def _chat_with_agent(
                     result = await call_tool(
                         session,
                         "track_order",
-                        {
-                            "order_id": order_id
-                        }
+                        {"order_id": order_id}
                     )
 
                     reply = format_result(result)
 
-            # --------------------------------
-            # 4. CANCEL ORDER
-            # --------------------------------
+            # -----------------------------------------
+            # 6. CANCEL ORDER
+            # -----------------------------------------
 
             elif "cancel" in lowered and "order" in lowered:
 
@@ -414,16 +1133,14 @@ async def _chat_with_agent(
                     result = await call_tool(
                         session,
                         "cancel_order",
-                        {
-                            "order_id": order_id
-                        }
+                        {"order_id": order_id}
                     )
 
                     reply = format_result(result)
 
-            # --------------------------------
-            # 5. VIEW CART
-            # --------------------------------
+            # -----------------------------------------
+            # 7. VIEW CART
+            # -----------------------------------------
 
             elif (
                 "cart" in lowered
@@ -441,9 +1158,9 @@ async def _chat_with_agent(
 
                 reply = format_result(result)
 
-            # --------------------------------
-            # 6. PREVIEW ORDER
-            # --------------------------------
+            # -----------------------------------------
+            # 8. PREVIEW ORDER
+            # -----------------------------------------
 
             elif (
                 "preview" in lowered
@@ -482,7 +1199,6 @@ async def _chat_with_agent(
                     ):
 
                         total = get_preview_total(result)
-
                         high_value = total > 2000
 
                         PENDING_CONFIRMATIONS[user_id] = {
@@ -491,15 +1207,16 @@ async def _chat_with_agent(
                             "total": total
                         }
 
+                        PENDING_ALTERNATIVES.pop(user_id, None)
+
                         if high_value:
 
                             reply = (
                                 f"Your order total is ₹{total:.2f}, "
                                 "which exceeds ₹2,000.\n"
                                 "No order has been placed.\n"
-                                "Please review the preview. "
-                                "Reply 'yes' to explicitly confirm "
-                                "this high-value order.\n\n"
+                                "Please review the preview and explicitly "
+                                "reply YES to approve this high-value order.\n\n"
                                 + format_result(result)
                             )
 
@@ -508,7 +1225,7 @@ async def _chat_with_agent(
                             reply = (
                                 "Here is your order preview. "
                                 "No order has been placed. "
-                                "Reply 'yes' to confirm.\n"
+                                "Reply YES to confirm.\n\n"
                                 + format_result(result)
                             )
 
@@ -516,9 +1233,9 @@ async def _chat_with_agent(
 
                         reply = format_result(result)
 
-            # --------------------------------
-            # 7. ADD DISH TO CART
-            # --------------------------------
+            # -----------------------------------------
+            # 9. ADD DISH USING DISH ID
+            # -----------------------------------------
 
             elif (
                 "add" in lowered
@@ -531,49 +1248,31 @@ async def _chat_with_agent(
                     re.IGNORECASE
                 )
 
-                quantity_match = re.search(
-                    r"\b(\d+)\s*(?:x|pieces?|plates?)?\b",
-                    lowered
-                )
+                quantity = extract_quantity(text)
 
                 if not dish_match:
 
                     reply = (
-                        "Please provide the dish ID "
-                        "shown in the menu, for example D0001."
+                        "Please provide the dish ID shown in the menu, "
+                        "for example D0001."
                     )
 
                 else:
 
-                    quantity = (
-                        int(quantity_match.group(1))
-                        if quantity_match
-                        else 1
+                    result = await call_tool(
+                        session,
+                        "add_to_cart",
+                        {
+                            "dish_id": dish_match.group(0).upper(),
+                            "quantity": quantity
+                        }
                     )
 
-                    try:
+                    reply = format_result(result)
 
-                        result = await call_tool(
-                            session,
-                            "add_to_cart",
-                            {
-                                "dish_id": dish_match.group(0).upper(),
-                                "quantity": quantity
-                            }
-                        )
-
-                        reply = format_result(result)
-
-                    except Exception as error:
-
-                        reply = (
-                            "Unable to update your cart: "
-                            + str(error)
-                        )
-
-            # --------------------------------
-            # 8. GET MENU
-            # --------------------------------
+            # -----------------------------------------
+            # 10. GET MENU
+            # -----------------------------------------
 
             elif "menu" in lowered:
 
@@ -602,9 +1301,216 @@ async def _chat_with_agent(
 
                     reply = format_result(result)
 
-            # --------------------------------
-            # 9. SEARCH RESTAURANTS
-            # --------------------------------
+            # -----------------------------------------
+            # 11. NATURAL-LANGUAGE FOOD REQUEST
+            # -----------------------------------------
+
+            elif is_food_request(text):
+
+                requested_words = extract_requested_food_words(text)
+
+                quantity = extract_quantity(text)
+
+                city = user.get("city") or "Hyderabad"
+
+                all_dishes, search_error = await search_all_open_dishes(
+                    session,
+                    city
+                )
+
+                if search_error:
+
+                    reply = format_result(search_error)
+
+                else:
+
+                    matches = find_dish_matches(
+                        text,
+                        all_dishes,
+                        user
+                    )
+
+                    # ---------------------------------
+                    # RECOMMENDATION MODE
+                    # ---------------------------------
+
+                    if not requested_words:
+
+                        if not matches:
+
+                            # SAVE THE ORIGINAL REQUEST SO THAT
+                            # THE USER CAN ACCEPT ALTERNATIVES.
+
+                            PENDING_ALTERNATIVES[user_id] = {
+                                "user": dict(user),
+                                "message": text
+                            }
+
+                            reply = (
+                                "I couldn't find dishes matching "
+                                "your dietary, allergen, and price "
+                                "requirements. Would you like me to "
+                                "show suitable alternatives?"
+                            )
+
+                        else:
+
+                            recommendations = format_dish_recommendations(
+                                matches,
+                                limit=5
+                            )
+
+                            reply = (
+                                "Here are some dishes that match "
+                                "your dietary and allergen requirements:\n\n"
+                                f"{recommendations}\n\n"
+                                "I have not added anything to your cart. "
+                                "Tell me which dish you would like, "
+                                "or provide its dish ID."
+                            )
+
+                    # ---------------------------------
+                    # EXACT DISH MODE
+                    # ---------------------------------
+
+                    elif not matches:
+
+                        PENDING_ALTERNATIVES[user_id] = {
+                            "user": dict(user),
+                            "message": text
+                        }
+
+                        reply = (
+                            "I couldn't find an exact matching dish "
+                            "that meets your dietary, allergen, "
+                            "and price restrictions. "
+                            "Would you like me to show suitable alternatives?"
+                        )
+
+                    else:
+
+                        selected = matches[0]
+
+                        dish_id = selected.get(
+                            "id",
+                            selected.get("dish_id")
+                        )
+
+                        if not dish_id:
+
+                            reply = (
+                                "I found a matching dish, "
+                                "but its menu ID is unavailable."
+                            )
+
+                        else:
+
+                            result = await call_tool(
+                                session,
+                                "add_to_cart",
+                                {
+                                    "dish_id": dish_id,
+                                    "quantity": quantity
+                                }
+                            )
+
+                            if (
+                                not isinstance(result, dict)
+                                or result.get("status") == "error"
+                            ):
+
+                                reply = format_result(result)
+
+                            elif not user.get("address"):
+
+                                reply = (
+                                    f"Added {quantity} x "
+                                    f"{selected.get('name')} to your cart. "
+                                    "Please add your delivery address "
+                                    "before checkout."
+                                )
+
+                            else:
+
+                                preview = await call_tool(
+                                    session,
+                                    "preview_order",
+                                    {
+                                        "delivery_address": user["address"]
+                                    }
+                                )
+
+                                if (
+                                    not isinstance(preview, dict)
+                                    or preview.get("status") == "error"
+                                    or not preview.get("confirmation_id")
+                                ):
+
+                                    reply = (
+                                        "Your dish was added to the cart, "
+                                        "but I couldn't generate an order preview. "
+                                        + format_result(preview)
+                                    )
+
+                                else:
+
+                                    total = get_preview_total(preview)
+
+                                    high_value = total > 2000
+
+                                    PENDING_CONFIRMATIONS[user_id] = {
+                                        "confirmation_id": preview["confirmation_id"],
+                                        "high_value": high_value,
+                                        "total": total
+                                    }
+
+                                    PENDING_ALTERNATIVES.pop(user_id, None)
+
+                                    if high_value:
+
+                                        reply = (
+                                            f"Your cart total is ₹{total:.2f}, "
+                                            "which exceeds ₹2,000. "
+                                            "No order has been placed. "
+                                            "Please explicitly reply YES "
+                                            "to approve this high-value order.\n\n"
+                                            + format_result(preview)
+                                        )
+
+                                    else:
+
+                                        reply = (
+                                            "Your order preview is ready. "
+                                            "No order has been placed. "
+                                            "Please review it and reply YES to confirm.\n\n"
+                                            + format_result(preview)
+                                        )
+
+            # -----------------------------------------
+            # 12. AMBIGUOUS FOOD REQUEST
+            # -----------------------------------------
+
+            elif any(
+                phrase in lowered
+                for phrase in (
+                    "something nice",
+                    "something spicy",
+                    "something light",
+                    "surprise me",
+                    "whatever you recommend",
+                    "make it two"
+                )
+            ):
+
+                reply = (
+                    "I'd be happy to help. Could you tell me "
+                    "which type of food or dish you prefer? "
+                    "For example, biryani, dosa, paneer, or curry."
+                )
+
+            # -----------------------------------------
+            # 13. SEARCH RESTAURANTS
+            # -----------------------------------------
 
             elif any(
                 word in lowered
@@ -663,29 +1569,24 @@ async def _chat_with_agent(
                         if not restaurant_id:
                             continue
 
-                        try:
+                        menu = await call_tool(
+                            session,
+                            "get_menu",
+                            {
+                                "restaurant_id": restaurant_id
+                            }
+                        )
 
-                            menu = await call_tool(
-                                session,
-                                "get_menu",
-                                {
-                                    "restaurant_id": restaurant_id
-                                }
-                            )
+                        dishes = get_items(
+                            menu,
+                            "dishes",
+                            "menu",
+                            "items"
+                        )
 
-                            dishes = get_items(
-                                menu,
-                                "dishes",
-                                "menu",
-                                "items"
-                            )
-
-                            if dishes:
-                                suitable_restaurants.append(restaurant)
-                                menus.append(menu)
-
-                        except Exception:
-                            continue
+                        if dishes:
+                            suitable_restaurants.append(restaurant)
+                            menus.append(menu)
 
                     reply = format_restaurants(
                         suitable_restaurants,
@@ -707,19 +1608,17 @@ async def _chat_with_agent(
                             f"available in {city}:\n\n{reply}"
                         )
 
-            # --------------------------------
-            # 10. UNSUPPORTED REQUEST
-            # --------------------------------
+            # -----------------------------------------
+            # 14. UNSUPPORTED REQUEST
+            # -----------------------------------------
 
             else:
 
                 reply = (
-                    "I can help you find restaurants, view menus "
-                    "using restaurant IDs, add dishes using dish IDs, "
-                    "view your cart, preview checkout, and track or "
-                    "cancel orders using order IDs. "
-                    "This temporary local mode requires the IDs "
-                    "shown in the results."
+                    "I can help you search restaurants, view menus, "
+                    "order dishes by name or ID, view your cart, "
+                    "preview checkout, and track or cancel orders. "
+                    "Please tell me what food you are looking for."
                 )
 
             return {
@@ -730,9 +1629,9 @@ async def _chat_with_agent(
             }
 
 
-# ---------------------------------------------------------
+# =========================================================
 # PUBLIC CHAT FUNCTION
-# ---------------------------------------------------------
+# =========================================================
 
 async def chat_with_agent(
     message: str,
