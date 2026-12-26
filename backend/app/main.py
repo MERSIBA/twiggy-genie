@@ -1,4 +1,6 @@
+
 from contextlib import asynccontextmanager
+
 from app.mcp_server import mcp
 from fastapi import FastAPI, HTTPException, Query, Depends
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,7 +9,11 @@ from pydantic import BaseModel, Field
 from typing import Optional
 
 from app.data_loader import load_restaurants, load_dishes
-from app.services.auth_service import create_user, create_access_token
+
+from app.services.auth_service import (
+    create_user,
+    create_access_token
+)
 from app.services.auth_dependency import get_current_user
 from app.services.agent_service import chat_with_agent
 
@@ -43,6 +49,7 @@ app = FastAPI(
     version="5.0.0",
     lifespan=lifespan
 )
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -87,7 +94,11 @@ class EvalTokenRequest(BaseModel):
     allergens: list[str] = Field(default_factory=list)
     city: str
     budget: float = Field(gt=0)
-    address: Optional[str] = Field(default=None, min_length=5, max_length=300)
+    address: Optional[str] = Field(
+        default=None,
+        min_length=5,
+        max_length=300
+    )
 
 
 class ChatRequest(BaseModel):
@@ -104,12 +115,12 @@ def create_eval_token(request: EvalTokenRequest):
 
     try:
         user = create_user(
-    diet=request.diet,
-    allergens=request.allergens,
-    city=request.city,
-    budget=request.budget,
-    address=request.address
-)
+            diet=request.diet,
+            allergens=request.allergens,
+            city=request.city,
+            budget=request.budget,
+            address=request.address
+        )
 
         token = create_access_token(user["user_id"])
 
@@ -173,6 +184,7 @@ async def chat_api(
             status_code=502,
             detail=full_error
         )
+
 
 # --------------------------------------------------
 # BASIC API
@@ -466,6 +478,7 @@ def advance_order_api(
             status_code=400,
             detail=str(error)
         )
+
 
 # --------------------------------------------------
 # MCP SERVER
