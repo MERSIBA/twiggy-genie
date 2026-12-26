@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP, Context
+from mcp.server.transport_security import TransportSecuritySettings
 
 from app.services.auth_service import get_user_from_token
 from app.services.commerce_service import (
@@ -18,7 +19,12 @@ from app.services.commerce_service import (
 # MCP SERVER
 # ---------------------------------------------------------
 
-mcp = FastMCP("Twiggy Genie")
+mcp = FastMCP(
+    "Twiggy Genie",
+    transport_security=TransportSecuritySettings(
+        allowed_hosts=["twiggy-genie-capd.onrender.com"]
+    )
+)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR.parent / "data" / "raw"
