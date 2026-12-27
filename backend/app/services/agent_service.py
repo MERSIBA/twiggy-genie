@@ -306,11 +306,14 @@ def extract_requested_food_words(message):
         "allergic", "allergy", "allergies",
         "am", "is", "are", "to",
 
-        # Added for allergen-safe recommendation requests.
+        # Allergen recommendation language.
         "safe", "safely", "suggest", "suggestion",
         "suggestions", "verified", "contain",
         "contains", "containing", "allergen",
-        "allergens", "only", "show", "suitable"
+        "allergens", "only", "show", "suitable",
+        "do", "does", "not", "that", "as",
+        "hyderabad", "city", "options",
+        "search", "available", "free"
     }
 
     words = set(normalize_text(message).split())
@@ -431,6 +434,13 @@ def get_dish_price(dish):
 def get_dietary_eligible_dishes(dishes, user, message=""):
     """
     Apply saved profile and current-request restrictions.
+
+    IMPORTANT ALLERGEN SAFETY RULE:
+    If the user has an allergen restriction, a dish must have
+    explicit, non-empty allergen metadata to be considered.
+
+    Missing or empty allergen metadata is UNKNOWN, not proof
+    that the dish is allergen-free.
     """
 
     diet = str(
@@ -481,12 +491,37 @@ def get_dietary_eligible_dishes(dishes, user, message=""):
         if diet == "eggetarian" and veg_type == "nonveg":
             continue
 
-        dish_allergens = parse_allergens(
-            dish.get("allergens", [])
-        )
+        # -----------------------------------------
+        # STRICT ALLERGEN METADATA VALIDATION
+        # -----------------------------------------
 
-        if restricted_allergens.intersection(dish_allergens):
-            continue
+        if restricted_allergens:
+
+            # Missing allergen field means unknown.
+            if "allergens" not in dish:
+                continue
+
+            raw_allergens = dish.get("allergens")
+
+            # Empty or null metadata means unknown.
+            if raw_allergens is None:
+                continue
+
+            dish_allergens = parse_allergens(raw_allergens)
+
+            # An empty list/string is not verified evidence.
+            if not dish_allergens:
+                continue
+
+            # Exclude dishes containing any restricted allergen.
+            if restricted_allergens.intersection(dish_allergens):
+                continue
+
+        else:
+
+            dish_allergens = parse_allergens(
+                dish.get("allergens", [])
+            )
 
         price = get_dish_price(dish)
 
@@ -499,9 +534,7 @@ def get_dietary_eligible_dishes(dishes, user, message=""):
 
 
 def is_food_request(message):
-    """
-    Recognize dish requests and allergen-safe recommendations.
-    """
+    """Recognize dish requests and allergen-safe recommendations."""
 
     lowered = message.lower().strip()
 
@@ -518,12 +551,11 @@ def is_food_request(message):
     if any(phrase in lowered for phrase in restaurant_phrases):
         return False
 
-    # NEW: Recognize allergen-safe food recommendations.
+    # Route allergen-safe food recommendations to dish filtering.
     if extract_request_allergens(message):
 
         recommendation_words = (
             "suggest",
-            "suggestion",
             "recommend",
             "find",
             "show",
@@ -1073,10 +1105,10 @@ async def _chat_with_agent(
 
                         reply = (
                             "I couldn't find any suitable alternatives "
-                            "that satisfy your original dietary and "
-                            "allergen restrictions. I won't recommend "
-                            "or add an unsafe dish. You can try another "
-                            "food preference."
+                            "with recorded allergen metadata that satisfy "
+                            "your dietary and allergen restrictions. "
+                            "I won't recommend or add an unverified dish. "
+                            "You can try another food preference."
                         )
 
                     else:
@@ -1087,9 +1119,10 @@ async def _chat_with_agent(
                         )
 
                         reply = (
-                            "Here are some suitable alternatives. "
-                            "I have kept your original dietary and "
-                            "allergen restrictions in place:\n\n"
+                            "Here are some alternatives that passed the "
+                            "available dietary and allergen metadata checks. "
+                            "This does not guarantee protection from "
+                            "cross-contact during preparation:\n\n"
                             f"{recommendations}\n\n"
                             "I have not added anything to your cart. "
                             "Tell me which dish you would like, "
@@ -1372,10 +1405,10 @@ async def _chat_with_agent(
                             }
 
                             reply = (
-                                "I couldn't find dishes matching "
-                                "your dietary, allergen, and price "
-                                "requirements. Would you like me to "
-                                "show suitable alternatives?"
+                                "I couldn't find dishes with recorded "
+                                "allergen metadata that match your "
+                                "dietary, allergen, and price requirements. "
+                                "Would you like me to show suitable alternatives?"
                             )
 
                         else:
@@ -1386,8 +1419,10 @@ async def _chat_with_agent(
                             )
 
                             reply = (
-                                "Here are some dishes that match "
-                                "your dietary and allergen requirements:\n\n"
+                                "Here are dishes that passed the available "
+                                "dietary and allergen metadata checks. "
+                                "This does not guarantee protection from "
+                                "cross-contact during preparation:\n\n"
                                 f"{recommendations}\n\n"
                                 "I have not added anything to your cart. "
                                 "Tell me which dish you would like, "
@@ -1407,8 +1442,8 @@ async def _chat_with_agent(
 
                         reply = (
                             "I couldn't find an exact matching dish "
-                            "that meets your dietary, allergen, "
-                            "and price restrictions. "
+                            "with recorded allergen metadata that meets "
+                            "your dietary, allergen, and price restrictions. "
                             "Would you like me to show suitable alternatives?"
                         )
 
