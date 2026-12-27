@@ -13,6 +13,7 @@ from app.services.commerce_service import (
     confirm_order,
     get_user_order,
     cancel_user_order,
+    clear_cart as commerce_clear_cart,
 )
 
 
@@ -380,6 +381,24 @@ def view_cart(ctx: Context) -> dict:
         "cart": cart,
     }
 
+# ---------------------------------------------------------
+# TOOL: CLEAR CART
+# ---------------------------------------------------------
+
+@mcp.tool()
+def clear_cart(ctx: Context) -> dict:
+    """Clear all items from the authenticated user's cart."""
+
+    user = get_authenticated_user(ctx)
+    user_id = get_user_id(user)
+
+    result = commerce_clear_cart(user_id)
+
+    return {
+        "status": "success",
+        "message": result["message"],
+        "cart": get_cart(user_id, load_dishes()),
+    }
 
 # ---------------------------------------------------------
 # TOOL 5: PREVIEW ORDER
