@@ -284,7 +284,7 @@ def extract_requested_food_words(message):
     ignored_words = {
         "i", "want", "would", "like", "please",
         "order", "get", "me", "some", "food",
-        "dish", "for", "under", "below", "within",
+        "dish", "dishes", "for", "under", "below", "within",
         "maximum", "max", "less", "than",
         "something", "nice", "spicy", "light",
         "lunch", "dinner", "breakfast",
@@ -304,7 +304,13 @@ def extract_requested_food_words(message):
         "whatever", "they", "recommend",
         "chinese", "indian", "food",
         "allergic", "allergy", "allergies",
-        "am", "is", "are", "to"
+        "am", "is", "are", "to",
+
+        # Added for allergen-safe recommendation requests.
+        "safe", "safely", "suggest", "suggestion",
+        "suggestions", "verified", "contain",
+        "contains", "containing", "allergen",
+        "allergens", "only", "show", "suitable"
     }
 
     words = set(normalize_text(message).split())
@@ -492,13 +498,14 @@ def get_dietary_eligible_dishes(dishes, user, message=""):
     return eligible
 
 
-
 def is_food_request(message):
-    """Recognize dish requests, not restaurant discovery requests."""
+    """
+    Recognize dish requests and allergen-safe recommendations.
+    """
 
     lowered = message.lower().strip()
 
-    # Restaurant discovery must never be treated as a dish request.
+    # Restaurant discovery must remain in restaurant search.
     restaurant_phrases = (
         "restaurant",
         "restaurants",
@@ -510,6 +517,28 @@ def is_food_request(message):
 
     if any(phrase in lowered for phrase in restaurant_phrases):
         return False
+
+    # NEW: Recognize allergen-safe food recommendations.
+    if extract_request_allergens(message):
+
+        recommendation_words = (
+            "suggest",
+            "suggestion",
+            "recommend",
+            "find",
+            "show",
+            "safe",
+            "suitable",
+            "dish",
+            "dishes",
+            "food",
+            "eat",
+            "search",
+            "options"
+        )
+
+        if any(word in lowered for word in recommendation_words):
+            return True
 
     explicit_phrases = (
         "i want",
@@ -1337,9 +1366,6 @@ async def _chat_with_agent(
 
                         if not matches:
 
-                            # SAVE THE ORIGINAL REQUEST SO THAT
-                            # THE USER CAN ACCEPT ALTERNATIVES.
-
                             PENDING_ALTERNATIVES[user_id] = {
                                 "user": dict(user),
                                 "message": text
@@ -1507,7 +1533,6 @@ async def _chat_with_agent(
                     "For example, biryani, dosa, paneer, or curry."
                 )
 
-            
             # -----------------------------------------
             # 13. SEARCH RESTAURANTS
             # -----------------------------------------
@@ -1633,7 +1658,6 @@ async def _chat_with_agent(
                             "dietary and price requirements:\n\n"
                             f"{reply}"
                         )
-
 
             # -----------------------------------------
             # 14. UNSUPPORTED REQUEST
