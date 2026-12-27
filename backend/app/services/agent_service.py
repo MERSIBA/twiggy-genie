@@ -115,8 +115,14 @@ def format_result(result):
     )
 
 
-def format_restaurants(restaurants, menus):
-    """Format restaurant names and available dishes."""
+def format_restaurants(restaurants, menus, price_limit=None):
+    """
+    Format restaurants and available dishes.
+
+    Apply a final price check before displaying dishes.
+    This prevents over-budget dishes from appearing even
+    if an upstream filtering step fails.
+    """
 
     lines = []
 
@@ -136,6 +142,13 @@ def format_restaurants(restaurants, menus):
             "items"
         )
 
+        if price_limit is not None:
+            dishes = [
+                dish for dish in dishes
+                if get_dish_price(dish) is not None
+                and get_dish_price(dish) <= price_limit
+            ]
+
         if not dishes:
             continue
 
@@ -150,10 +163,10 @@ def format_restaurants(restaurants, menus):
                 dish.get("dish_id", "")
             )
 
-            price = dish.get("price")
+            price = get_dish_price(dish)
 
             price_text = (
-                f" - ₹{price}"
+                f" - ₹{price:.2f}"
                 if price is not None
                 else ""
             )
@@ -305,8 +318,6 @@ def extract_requested_food_words(message):
         "chinese", "indian", "food",
         "allergic", "allergy", "allergies",
         "am", "is", "are", "to",
-
-        # Allergen recommendation language.
         "safe", "safely", "suggest", "suggestion",
         "suggestions", "verified", "contain",
         "contains", "containing", "allergen",
@@ -423,10 +434,24 @@ def is_true(value):
 
 
 def get_dish_price(dish):
-    """Read a valid dish price."""
+    """Read a valid dish price; reject missing or invalid prices."""
+
+    if not isinstance(dish, dict):
+        return None
+
+    value = dish.get("price")
+
+    if value is None or value == "":
+        return None
 
     try:
-        return float(dish.get("price", 0))
+        price = float(value)
+
+        if price < 0:
+            return None
+
+        return price
+
     except (TypeError, ValueError):
         return None
 
@@ -497,23 +522,19 @@ def get_dietary_eligible_dishes(dishes, user, message=""):
 
         if restricted_allergens:
 
-            # Missing allergen field means unknown.
             if "allergens" not in dish:
                 continue
 
             raw_allergens = dish.get("allergens")
 
-            # Empty or null metadata means unknown.
             if raw_allergens is None:
                 continue
 
             dish_allergens = parse_allergens(raw_allergens)
 
-            # An empty list/string is not verified evidence.
             if not dish_allergens:
                 continue
 
-            # Exclude dishes containing any restricted allergen.
             if restricted_allergens.intersection(dish_allergens):
                 continue
 
@@ -538,7 +559,6 @@ def is_food_request(message):
 
     lowered = message.lower().strip()
 
-    # Restaurant discovery must remain in restaurant search.
     restaurant_phrases = (
         "restaurant",
         "restaurants",
@@ -551,7 +571,6 @@ def is_food_request(message):
     if any(phrase in lowered for phrase in restaurant_phrases):
         return False
 
-    # Route allergen-safe food recommendations to dish filtering.
     if extract_request_allergens(message):
 
         recommendation_words = (
@@ -637,6 +656,9 @@ def find_dish_matches(message, dishes, user):
                 continue
 
         price = get_dish_price(dish)
+
+        if price is None:
+            continue
 
         if price_limit is not None and price > price_limit:
             continue
@@ -1673,7 +1695,8 @@ async def _chat_with_agent(
 
                     reply = format_restaurants(
                         suitable_restaurants,
-                        menus
+                        menus,
+                        price_limit=price_limit
                     )
 
                     if not reply:
