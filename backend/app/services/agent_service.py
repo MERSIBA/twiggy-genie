@@ -277,16 +277,33 @@ def extract_quantity(message):
 
 
 def extract_price_limit(message):
-    """Extract an optional maximum dish price."""
+    """Extract an optional maximum dish price, tolerating currency encoding issues."""
+
+    if not isinstance(message, str):
+        return None
+
+    normalized = message.lower()
+
+    # Normalize common corrupted representations of the rupee symbol.
+    normalized = (
+        normalized
+        .replace("â‚¹", " ")
+        .replace("â¹", " ")
+        .replace("₹", " ")
+    )
 
     match = re.search(
-        r"(?:under|below|within|max(?:imum)?|less than)"
-        r"\s*(?:rs\.?|inr|₹)?\s*(\d+)",
-        message.lower()
+        r"\b(?:under|below|within|max(?:imum)?|less\s+than)"
+        r"\s*(?:(?:rs\.?|inr)\s*)?(\d+(?:\.\d+)?)",
+        normalized
     )
 
     if match:
-        return int(match.group(1))
+        try:
+            value = float(match.group(1))
+            return value if value >= 0 else None
+        except (TypeError, ValueError):
+            return None
 
     return None
 
