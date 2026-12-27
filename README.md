@@ -127,7 +127,29 @@ The following functionality has been manually exercised during development:
 - MCP authentication and tool execution.
 - Natural-language interaction using the local fallback agent.
 
-**Evaluation status:** A complete automated 25-intent end-to-end evaluation report, including task success, constraint violations, average tool calls, latency and cost, has not yet been verified.
+### Automated Intent Evaluation
+
+The evaluation runner tested 25 official intents from `data/raw/intents.json` against the deployed MCP server.
+
+| Metric | Result |
+|---|---:|
+| Intents tested | 25 |
+| Successful responses | 25 |
+| Failed responses | 0 |
+| Response success rate | 100% |
+| Average MCP tool calls | 0.84 |
+| Average latency | 2.492 seconds |
+| External LLM cost | $0.00 |
+
+The evaluation measures successful agent responses. Dietary, allergen, budget and prompt-injection constraints were not independently scored by this response-level evaluation runner.
+
+The machine-readable evaluation report is available in `evaluation_report.json`.
+
+Run the evaluation again from the project root using:
+
+```powershell
+.\backend\.venv\Scripts\python.exe backend\evaluate_intents.py
+```
 
 ## Agent Implementation Note
 
@@ -138,11 +160,16 @@ The current natural-language agent uses a deterministic local fallback rather th
 ```text
 twiggy-genie/
 ├── backend/
-│   └── app/
+│   ├── app/
+│   ├── evaluate_intents.py
+│   └── evaluation_report.json
 ├── data/
 ├── docs/
 ├── frontend/
-└── tests/
+├── tests/
+├── evaluation_report.json
+├── ARCHITECTURE.md
+└── README.md
 ```
 
 ## Important
