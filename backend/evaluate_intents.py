@@ -22,16 +22,16 @@ import app.services.agent_service as agent
 # CONFIGURATION
 # =========================================================
 
-API_URL = "https://twiggy-genie-capd.onrender.com"
-MCP_URL = API_URL + "/mcp"
+API_URL = "http://127.0.0.1:8000"
+MCP_URL = "http://127.0.0.1:8001/mcp"
 
 INTENTS_FILE = ROOT_DIR / "data" / "raw" / "intents.json"
 REPORT_FILE = BACKEND_DIR / "evaluation_report.json"
 
-# Create evaluation tokens using the local FastAPI app.
 client = TestClient(app)
 
-# Agent requests go to the deployed Render MCP server.
+# Use the local MCP server so local evaluation tokens
+# are validated against the same local configuration.
 os.environ["TWIGGY_MCP_URL"] = MCP_URL
 agent.MCP_URL = MCP_URL
 
@@ -57,6 +57,31 @@ async def counted_call_tool(session, name, arguments=None):
 
 
 agent.call_tool = counted_call_tool
+
+
+# =========================================================
+# ERROR DETECTION
+# =========================================================
+
+def contains_tool_error(reply):
+    text = str(reply).lower()
+
+    error_phrases = (
+        "error executing tool",
+        "invalid or expired authentication token",
+        "authentication failed",
+        "unauthorized",
+        "connection refused",
+        "connection error",
+        "failed to call tool",
+        "tool execution failed",
+        "internal server error",
+    )
+
+    return any(
+        phrase in text
+        for phrase in error_phrases
+    )
 
 
 # =========================================================
@@ -104,6 +129,9 @@ async def evaluate():
 
     selected = intents[:25]
 
+    if not selected:
+        raise RuntimeError("No official intents found.")
+
     results = []
 
     print("=" * 55)
@@ -111,7 +139,8 @@ async def evaluate():
     print("=" * 55)
     print(f"Available official intents: {len(intents)}")
     print(f"Intents selected: {len(selected)}")
-    print(f"Remote MCP endpoint: {MCP_URL}")
+    print(f"Local API endpoint: {API_URL}")
+    print(f"Local MCP endpoint: {MCP_URL}")
     print("=" * 55)
 
     for intent in selected:
@@ -160,13 +189,21 @@ async def evaluate():
             reply = response.get("reply", "")
             status = response.get("status", "error")
 
+            tool_error = contains_tool_error(reply)
+
+            task_success = (
+                status == "success"
+                and bool(str(reply).strip())
+                and not tool_error
+            )
+
             record.update({
-                "status": status,
-                "mode": response.get("mode"),
-                "task_success": (
-                    status == "success"
-                    and bool(str(reply).strip())
+                "status": (
+                    "success" if task_success else "error"
                 ),
+                "mode": response.get("mode"),
+                "task_success": task_success,
+                "tool_error_detected": tool_error,
                 "tool_calls": tool_call_count,
                 "latency_seconds": elapsed,
                 "reply": reply,
@@ -182,6 +219,7 @@ async def evaluate():
             record.update({
                 "status": "error",
                 "task_success": False,
+                "tool_error_detected": True,
                 "tool_calls": tool_call_count,
                 "latency_seconds": elapsed,
                 "error": repr(error),
@@ -201,6 +239,9 @@ async def evaluate():
             f"Latency: {record['latency_seconds']}s"
         )
 
+        if record.get("tool_error_detected"):
+            print("  WARNING: Tool or authentication error detected.")
+
     # =====================================================
     # SUMMARY
     # =====================================================
@@ -213,6 +254,11 @@ async def evaluate():
     )
 
     failures = total - successes
+
+    tool_errors = sum(
+        1 for result in results
+        if result.get("tool_error_detected")
+    )
 
     average_tools = (
         sum(r["tool_calls"] for r in results) / total
@@ -227,6 +273,7 @@ async def evaluate():
     report = {
         "evaluation": "Twiggy Genie official intent evaluation",
         "endpoint": API_URL,
+        "mcp_endpoint": MCP_URL,
         "intents_tested": total,
         "successful_responses": successes,
         "failed_responses": failures,
@@ -234,10 +281,8 @@ async def evaluate():
             successes / total * 100,
             2
         ) if total else 0,
-        "average_tool_calls": round(
-            average_tools,
-            2
-        ),
+        "tool_errors_detected": tool_errors,
+        "average_tool_calls": round(average_tools, 2),
         "average_latency_seconds": round(
             average_latency,
             3
@@ -248,8 +293,9 @@ async def evaluate():
             "agent uses local fallback."
         ),
         "constraint_validation": (
-            "Expected constraints are recorded but not "
-            "independently verified by this response-level runner."
+            "Expected constraints are recorded but are not "
+            "independently verified by this response-level runner. "
+            "Response success does not establish constraint compliance."
         ),
         "results": results,
     }
@@ -274,9 +320,10 @@ async def evaluate():
     print(f"Intents tested: {total}")
     print(f"Successful responses: {successes}")
     print(f"Failed responses: {failures}")
+    print(f"Tool errors detected: {tool_errors}")
 
     print(
-        "Response success rate: "
+        f"Response success rate: "
         f"{report['response_success_rate_percent']}%"
     )
 
@@ -291,7 +338,6 @@ async def evaluate():
     )
 
     print(f"\nReport saved to: {REPORT_FILE}")
-
     print("=" * 55)
 
 
