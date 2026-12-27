@@ -15,6 +15,7 @@ from app.services.commerce_service import (
     cancel_user_order,
 )
 
+
 # ---------------------------------------------------------
 # MCP SERVER
 # ---------------------------------------------------------
@@ -47,7 +48,126 @@ def load_restaurants():
 
 
 def load_dishes():
-    return load_json_file(DISHES_FILE)
+    """
+    Load dishes and normalize allergen verification metadata.
+
+    Existing JSON records without an explicit verification flag
+    are treated as unverified.
+    """
+
+    dishes = load_json_file(DISHES_FILE)
+
+    for dish in dishes:
+        raw_allergens = dish.get("allergens", [])
+
+        if isinstance(raw_allergens, str):
+            allergens = [
+                item.strip().lower()
+                for item in raw_allergens.split(";")
+                if item.strip()
+            ]
+        elif isinstance(raw_allergens, list):
+            allergens = [
+                str(item).strip().lower()
+                for item in raw_allergens
+                if str(item).strip()
+            ]
+        else:
+            allergens = []
+
+        dish["allergens"] = allergens
+
+        # Only an explicit true value with non-empty allergen
+        # metadata can qualify as verified.
+        dish["allergen_data_verified"] = (
+            dish.get("allergen_data_verified") is True
+            and bool(allergens)
+        )
+
+    return dishes
+
+
+# ---------------------------------------------------------
+# ALLERGEN SAFETY
+# ---------------------------------------------------------
+
+def get_user_allergens(user):
+    """Return normalized allergens declared by the user."""
+
+    raw_allergens = user.get("allergens", [])
+
+    if isinstance(raw_allergens, str):
+        raw_allergens = raw_allergens.split(";")
+
+    return {
+        str(item).strip().lower()
+        for item in raw_allergens
+        if str(item).strip()
+    }
+
+
+def user_has_allergies(user):
+    return bool(get_user_allergens(user))
+
+
+def allergy_data_is_verified(dish):
+    return (
+        dish.get("allergen_data_verified") is True
+        and bool(dish.get("allergens"))
+    )
+
+
+def dish_is_allowed(dish, user):
+    """Apply dietary and strict allergen verification checks."""
+
+    diet = str(user.get("diet", "veg")).lower()
+    veg_type = str(dish.get("veg_type", "")).lower()
+
+    if diet == "veg" and veg_type != "veg":
+        return False
+
+    if diet == "jain":
+        if veg_type != "veg":
+            return False
+
+        if not dish.get("jain_friendly", False):
+            return False
+
+    if diet == "eggetarian" and veg_type == "nonveg":
+        return False
+
+    user_allergens = get_user_allergens(user)
+
+    if user_allergens:
+        # Unknown or unverified allergen data must never be
+        # treated as proof that a dish is safe.
+        if not allergy_data_is_verified(dish):
+            return False
+
+        dish_allergens = {
+            str(item).strip().lower()
+            for item in dish.get("allergens", [])
+        }
+
+        if user_allergens.intersection(dish_allergens):
+            return False
+
+    return True
+
+
+def allergy_order_blocked(user):
+    """
+    Fail closed for users with declared allergies.
+
+    The current dataset contains zero verified allergen records.
+    Therefore no order can be safely previewed or placed for
+    allergy-restricted users until verified records are supplied.
+    """
+
+    if not user_has_allergies(user):
+        return False
+
+    return True
 
 
 # ---------------------------------------------------------
@@ -84,43 +204,6 @@ def get_authenticated_user(ctx: Context):
 
 def get_user_id(user):
     return user["user_id"]
-
-
-# ---------------------------------------------------------
-# DIETARY FILTERING
-# ---------------------------------------------------------
-
-def dish_is_allowed(dish, user):
-
-    diet = str(user.get("diet", "veg")).lower()
-    veg_type = str(dish.get("veg_type", "")).lower()
-
-    if diet == "veg" and veg_type != "veg":
-        return False
-
-    if diet == "jain":
-        if veg_type != "veg":
-            return False
-        if not dish.get("jain_friendly", False):
-            return False
-
-    if diet == "eggetarian" and veg_type == "nonveg":
-        return False
-
-    user_allergens = {
-        str(item).strip().lower()
-        for item in user.get("allergens", [])
-    }
-
-    dish_allergens = {
-        str(item).strip().lower()
-        for item in dish.get("allergens", [])
-    }
-
-    if user_allergens.intersection(dish_allergens):
-        return False
-
-    return True
 
 
 # ---------------------------------------------------------
@@ -208,6 +291,13 @@ def get_menu(ctx: Context, restaurant_id: str) -> dict:
         "restaurant_name": restaurant["name"],
         "count": len(allowed_dishes),
         "dishes": allowed_dishes,
+        "allergen_safety_note": (
+            "Only dishes with verified allergen metadata are eligible "
+            "for allergy-restricted users. Missing verification means "
+            "the dish is excluded."
+            if user_has_allergies(user)
+            else None
+        ),
     }
 
 
@@ -221,16 +311,42 @@ def add_to_cart(
     dish_id: str,
     quantity: int = 1,
 ) -> dict:
-    """Add a dish to the authenticated user's cart."""
+    """Add a dish only if it passes dietary and allergen checks."""
 
     user = get_authenticated_user(ctx)
+
+    dishes = load_dishes()
+    restaurants = load_restaurants()
+
+    dish = next(
+        (
+            item for item in dishes
+            if str(item.get("id", "")).upper() == dish_id.upper()
+        ),
+        None,
+    )
+
+    if dish is None:
+        return {
+            "status": "error",
+            "message": "Dish not found.",
+        }
+
+    if not dish_is_allowed(dish, user):
+        return {
+            "status": "error",
+            "message": (
+                "This dish cannot be added because it does not pass "
+                "your dietary and verified allergen safety checks."
+            ),
+        }
 
     result = commerce_add_to_cart(
         user,
         dish_id,
         quantity,
-        load_dishes(),
-        load_restaurants(),
+        dishes,
+        restaurants,
     )
 
     return {
@@ -272,9 +388,20 @@ def preview_order(
     delivery_lat: float = 17.3850,
     delivery_lng: float = 78.4867,
 ) -> dict:
-    """Preview the cart and generate an expiring confirmation ID."""
+    """Preview an order only when allergy restrictions permit it."""
 
     user = get_authenticated_user(ctx)
+
+    if allergy_order_blocked(user):
+        return {
+            "status": "error",
+            "message": (
+                "Order preview blocked: your profile contains declared "
+                "allergies, but the current dataset has no verified "
+                "allergen records. We cannot establish that any dish "
+                "is safe for your allergies."
+            ),
+        }
 
     address = delivery_address.strip() or user.get("address") or ""
 
@@ -312,9 +439,18 @@ def place_order(
     confirmed: bool,
     high_value_confirmed: bool = False,
 ) -> dict:
-    """Place an order only with a valid preview confirmation ID."""
+    """Place an order only with valid confirmation and safety checks."""
 
     user = get_authenticated_user(ctx)
+
+    if allergy_order_blocked(user):
+        return {
+            "status": "error",
+            "message": (
+                "Order blocked: verified allergen information is "
+                "unavailable for the current dataset. No order was placed."
+            ),
+        }
 
     if not confirmation_id or not confirmation_id.strip():
         return {
@@ -352,8 +488,6 @@ def track_order(ctx: Context, order_id: str) -> dict:
     """Track an order belonging to the authenticated user."""
 
     user = get_authenticated_user(ctx)
-    print("TRACK DEBUG - AUTHENTICATED USER:", user, flush=True)
-    print("TRACK DEBUG - ORDER ID:", repr(order_id), flush=True)
 
     if not order_id or not order_id.strip():
         return {
@@ -365,7 +499,6 @@ def track_order(ctx: Context, order_id: str) -> dict:
         get_user_id(user),
         order_id,
     )
-    print("TRACK DEBUG - LOOKUP RESULT:", order, flush=True)
 
     if order is None:
         return {
@@ -418,6 +551,7 @@ def cancel_order(ctx: Context, order_id: str) -> dict:
             "status": "error",
             "message": "Unable to cancel the order due to an internal error."
         }
+
 
 # ---------------------------------------------------------
 # SERVER ENTRY POINT

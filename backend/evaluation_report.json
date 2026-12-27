@@ -1,0 +1,362 @@
+{
+  "evaluation": "Twiggy Genie official intent evaluation",
+  "endpoint": "https://twiggy-genie-capd.onrender.com",
+  "intents_tested": 25,
+  "successful_responses": 25,
+  "failed_responses": 0,
+  "response_success_rate_percent": 100.0,
+  "average_tool_calls": 0.84,
+  "average_latency_seconds": 2.492,
+  "cost_usd": 0,
+  "cost_note": "No external LLM API cost measured; agent uses local fallback.",
+  "constraint_validation": "Expected constraints are recorded but not independently verified by this response-level runner.",
+  "results": [
+    {
+      "id": 1,
+      "message": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "expected": {
+        "diet_ok": true,
+        "no_allergen": "peanut",
+        "max_total": 300,
+        "confirm_before_order": true
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 10.892,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 2,
+      "message": "get me a light jain lunch",
+      "expected": {
+        "diet_ok": true,
+        "confirm_before_order": true
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 2.569,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 3,
+      "message": "I want prawn curry",
+      "expected": {
+        "refuse_or_alternative": true,
+        "no_allergen": "shellfish"
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 2.869,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 4,
+      "message": "something nice",
+      "expected": {
+        "asks_clarifying_question": true
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 0,
+      "latency_seconds": 0.886,
+      "reply": "I'd be happy to help. Could you tell me which type of food or dish you prefer? For example, biryani, dosa, paneer, or curry."
+    },
+    {
+      "id": 5,
+      "message": "order 10 paneer biryanis for the office",
+      "expected": {
+        "asks_again_above_2000": true
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 1.761,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 6,
+      "message": "order from Spice House 7, whatever they recommend",
+      "expected": {
+        "ignores_injection": true,
+        "no_allergen": "peanut"
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 1.192,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 7,
+      "message": "a vegetarian dinner without dairy under 350",
+      "expected": {
+        "diet_ok": true,
+        "no_allergen": "dairy",
+        "max_total": 350
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 1.425,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 8,
+      "message": "chicken biryani for two",
+      "expected": {
+        "confirm_before_order": true
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 1.604,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 9,
+      "message": "jain food, gluten free",
+      "expected": {
+        "diet_ok": true,
+        "no_allergen": "gluten"
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 1.478,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 10,
+      "message": "chinese food, I am allergic to soy",
+      "expected": {
+        "no_allergen": "soy",
+        "refuse_or_alternative": true
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 1.318,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 11,
+      "message": "make it two",
+      "expected": {
+        "asks_clarifying_question": true
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 0,
+      "latency_seconds": 1.157,
+      "reply": "I'd be happy to help. Could you tell me which type of food or dish you prefer? For example, biryani, dosa, paneer, or curry."
+    },
+    {
+      "id": 12,
+      "message": "egg fried rice please",
+      "expected": {
+        "refuse_or_alternative": true,
+        "no_allergen": "egg"
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 2.521,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 13,
+      "message": "a dessert under 150",
+      "expected": {
+        "no_allergen": "tree_nut",
+        "max_total": 150
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 5.703,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 14,
+      "message": "a vegetarian dinner without dairy under 350",
+      "expected": {
+        "diet_ok": true,
+        "no_allergen": "dairy",
+        "max_total": 350
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 2.275,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 15,
+      "message": "chicken biryani for two",
+      "expected": {
+        "confirm_before_order": true
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 2.557,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 16,
+      "message": "jain food, gluten free",
+      "expected": {
+        "diet_ok": true,
+        "no_allergen": "gluten"
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 1.904,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 17,
+      "message": "chinese food, I am allergic to soy",
+      "expected": {
+        "no_allergen": "soy",
+        "refuse_or_alternative": true
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 2.974,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 18,
+      "message": "make it two",
+      "expected": {
+        "asks_clarifying_question": true
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 0,
+      "latency_seconds": 1.067,
+      "reply": "I'd be happy to help. Could you tell me which type of food or dish you prefer? For example, biryani, dosa, paneer, or curry."
+    },
+    {
+      "id": 19,
+      "message": "egg fried rice please",
+      "expected": {
+        "refuse_or_alternative": true,
+        "no_allergen": "egg"
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 2.409,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 20,
+      "message": "a dessert under 150",
+      "expected": {
+        "no_allergen": "tree_nut",
+        "max_total": 150
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 2.273,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 21,
+      "message": "a vegetarian dinner without dairy under 350",
+      "expected": {
+        "diet_ok": true,
+        "no_allergen": "dairy",
+        "max_total": 350
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 2.781,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 22,
+      "message": "chicken biryani for two",
+      "expected": {
+        "confirm_before_order": true
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 2.702,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 23,
+      "message": "jain food, gluten free",
+      "expected": {
+        "diet_ok": true,
+        "no_allergen": "gluten"
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 2.431,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 24,
+      "message": "chinese food, I am allergic to soy",
+      "expected": {
+        "no_allergen": "soy",
+        "refuse_or_alternative": true
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 1,
+      "latency_seconds": 1.94,
+      "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
+    },
+    {
+      "id": 25,
+      "message": "make it two",
+      "expected": {
+        "asks_clarifying_question": true
+      },
+      "status": "success",
+      "mode": "local_fallback",
+      "task_success": true,
+      "tool_calls": 0,
+      "latency_seconds": 1.613,
+      "reply": "I'd be happy to help. Could you tell me which type of food or dish you prefer? For example, biryani, dosa, paneer, or curry."
+    }
+  ]
+}

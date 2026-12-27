@@ -1,84 +1,116 @@
 
+import pytest
+
 from app.data_loader import load_restaurants, load_dishes
 from app.services.auth_service import create_user
 from app.services.commerce_service import (
     add_to_cart,
     get_cart,
-    clear_cart
+    clear_cart,
 )
 
-restaurants = load_restaurants()
-dishes = load_dishes()
 
-# Find an open restaurant and a vegetarian dish
-# that does not contain peanuts.
-selected_dish = None
+def test_add_to_cart_and_cart_privacy():
+    restaurants = load_restaurants()
+    dishes = load_dishes()
 
-for dish in dishes:
-    restaurant = next(
-        (r for r in restaurants if r["id"] == dish["restaurant_id"]),
-        None
+    selected_dish = None
+
+    for dish in dishes:
+        restaurant = next(
+            (r for r in restaurants if r["id"] == dish["restaurant_id"]),
+            None,
+        )
+
+        allergens = {
+            str(item).strip().lower()
+            for item in dish.get("allergens", [])
+        }
+
+        if (
+            restaurant
+            and restaurant["is_open"]
+            and dish.get("veg_type", "").lower() == "veg"
+            and dish.get("allergen_data_verified") is True
+            and bool(dish.get("allergens"))
+            and "peanut" not in allergens
+            and float(dish["price"]) <= 500
+        ):
+            selected_dish = dish
+            break
+
+    if selected_dish is None:
+        pytest.skip(
+            "No dish has verified allergen information. "
+            "Cannot safely test adding food for a peanut-allergic user."
+        )
+
+    user1 = create_user(
+        diet="veg",
+        allergens=["peanut"],
+        city="Hyderabad",
+        budget=500,
     )
 
-    allergens = {
-        str(item).strip().lower()
-        for item in dish.get("allergens", [])
-    }
+    user2 = create_user(
+        diet="veg",
+        allergens=["peanut"],
+        city="Hyderabad",
+        budget=500,
+    )
 
-    if (
-        restaurant
-        and restaurant["is_open"]
-        and dish["veg_type"].lower() == "veg"
-        and "peanut" not in allergens
-        and float(dish["price"]) <= 500
-    ):
-        selected_dish = dish
-        break
+    print("Testing Add to Cart")
 
-assert selected_dish is not None, "No suitable test dish found."
+    result = add_to_cart(
+        user=user1,
+        dish_id=selected_dish["id"],
+        quantity=1,
+        dishes=dishes,
+        restaurants=restaurants,
+    )
 
-# Create two separate users
-user1 = create_user(
-    diet="veg",
-    allergens=["peanut"],
-    city="Hyderabad",
-    budget=500
-)
+    assert len(result["items"]) == 1
 
-user2 = create_user(
-    diet="veg",
-    allergens=["peanut"],
-    city="Hyderabad",
-    budget=500
-)
+    print("Testing Cart Privacy")
 
-print("Testing Add to Cart")
+    user2_cart = get_cart(user2["user_id"], dishes)
+    assert user2_cart["items"] == []
 
-result = add_to_cart(
-    user=user1,
-    dish_id=selected_dish["id"],
-    quantity=1,
-    dishes=dishes,
-    restaurants=restaurants
-)
+    print("Testing Clear Cart")
 
-print(result)
-assert len(result["items"]) == 1
+    clear_cart(user1["user_id"])
 
-print("\nTesting Cart Privacy")
+    empty_cart = get_cart(user1["user_id"], dishes)
+    assert empty_cart["items"] == []
 
-user2_cart = get_cart(user2["user_id"], dishes)
 
-print("User 2 cart:", user2_cart)
-assert user2_cart["items"] == []
+def test_unverified_allergen_dish_is_rejected():
+    restaurants = load_restaurants()
+    dishes = load_dishes()
 
-print("\nTesting Clear Cart")
+    user = create_user(
+        diet="veg",
+        allergens=["peanut"],
+        city="Hyderabad",
+        budget=500,
+    )
 
-clear_cart(user1["user_id"])
+    unverified_dish = next(
+        (
+            dish for dish in dishes
+            if dish.get("allergen_data_verified") is not True
+        ),
+        None,
+    )
 
-empty_cart = get_cart(user1["user_id"], dishes)
+    if unverified_dish is None:
+        pytest.skip("Dataset contains no unverified dishes to test.")
 
-print("After clearing:", empty_cart)
-assert empty_cart["items"] == []
-
-print("\nAll commerce service tests passed!")
+    with pytest.raises(ValueError, match="allergen information"):
+        add_to_cart(
+            user=user,
+            dish_id=unverified_dish["id"],
+            quantity=1,
+            dishes=dishes,
+            restaurants=restaurants,
+        )

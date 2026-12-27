@@ -98,41 +98,84 @@ def get_dish(dishes, dish_id):
 
 
 # --------------------------------------------------
+# ALLERGEN HELPERS
+# --------------------------------------------------
+
+def normalize_allergens(value):
+    """Normalize allergen metadata from strings or lists."""
+
+    if isinstance(value, str):
+        values = value.split(";")
+    elif isinstance(value, list):
+        values = value
+    else:
+        values = []
+
+    return {
+        str(item).strip().lower()
+        for item in values
+        if str(item).strip()
+    }
+
+
+def get_user_allergens(user):
+    return normalize_allergens(user.get("allergens", []))
+
+
+def is_allergen_data_verified(dish):
+    """
+    Require an explicit verification flag.
+
+    Missing flags, false flags, and empty allergen metadata
+    are treated as unverified.
+    """
+
+    return (
+        dish.get("allergen_data_verified") is True
+        and bool(normalize_allergens(dish.get("allergens", [])))
+    )
+
+
+# --------------------------------------------------
 # DIETARY AND ALLERGEN VALIDATION
 # --------------------------------------------------
 
 def check_dietary_rules(user, dish):
 
-    diet = user["diet"].lower()
-    veg_type = dish["veg_type"].lower()
+    diet = str(user.get("diet", "veg")).lower()
+    veg_type = str(dish.get("veg_type", "")).lower()
 
     if diet == "veg" and veg_type != "veg":
         return False, "This dish does not meet your vegetarian preference."
 
     if diet == "jain":
-        if veg_type != "veg" or not dish["jain_friendly"]:
+        if veg_type != "veg" or not dish.get("jain_friendly", False):
             return False, "This dish is not suitable for your Jain preference."
 
     if diet == "eggetarian" and veg_type == "nonveg":
         return False, "Non-vegetarian dishes are not allowed for your diet."
 
-    dish_allergens = {
-        str(item).strip().lower()
-        for item in dish.get("allergens", [])
-    }
+    user_allergens = get_user_allergens(user)
 
-    user_allergens = {
-        str(item).strip().lower()
-        for item in user.get("allergens", [])
-    }
+    if user_allergens:
 
-    matched = dish_allergens.intersection(user_allergens)
+        if not is_allergen_data_verified(dish):
+            return False, (
+                "This dish cannot be approved because its allergen "
+                "information has not been verified."
+            )
 
-    if matched:
-        return False, (
-            "This dish contains your restricted allergen(s): "
-            + ", ".join(sorted(matched))
+        dish_allergens = normalize_allergens(
+            dish.get("allergens", [])
         )
+
+        matched = dish_allergens.intersection(user_allergens)
+
+        if matched:
+            return False, (
+                "This dish contains your restricted allergen(s): "
+                + ", ".join(sorted(matched))
+            )
 
     return True, "Dietary checks passed."
 
@@ -447,6 +490,7 @@ def create_order_preview(
         "distance_km": round(distance, 2),
         "estimated_delivery_minutes": preparation_time + travel_time,
         "high_value_confirmation_required": total > 2000,
+        "allergen_restricted": bool(get_user_allergens(user)),
         "status": "pending",
         "created_at": now.isoformat(),
         "expires_at": expires_at.isoformat()
@@ -515,7 +559,6 @@ def confirm_order(
                 (preview_id,)
             )
 
-            # Persist expiry before returning an error.
             connection.commit()
 
             raise ValueError(
@@ -523,6 +566,20 @@ def confirm_order(
             )
 
         preview = json.loads(row["preview_data"])
+
+        # Defense in depth: an allergy-restricted preview must
+        # never be confirmed.
+        if preview.get("allergen_restricted") is True:
+            raise ValueError(
+                "Order blocked because the preview contains an "
+                "allergy restriction that cannot be verified."
+            )
+
+        if preview.get("allergen_restricted") is not False:
+            raise ValueError(
+                "Order blocked because the preview has no verified "
+                "allergen safety status."
+            )
 
         if (
             preview["high_value_confirmation_required"]
@@ -584,11 +641,6 @@ def confirm_order(
         )
 
     return order
-
-
-# --------------------------------------------------
-# ORDER TRACKING
-# --------------------------------------------------
 
 
 # --------------------------------------------------

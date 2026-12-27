@@ -1,3 +1,4 @@
+
 import csv
 from pathlib import Path
 
@@ -18,13 +19,13 @@ def parse_bool(value):
 
 
 def parse_allergens(value):
-    """Convert semicolon-separated allergens into a list."""
-    if not value or not value.strip():
+    """Convert semicolon-separated allergens into a normalized list."""
+    if not value or not str(value).strip():
         return []
 
     return [
-        allergen.strip()
-        for allergen in value.split(";")
+        allergen.strip().lower()
+        for allergen in str(value).split(";")
         if allergen.strip()
     ]
 
@@ -69,7 +70,15 @@ def load_restaurants():
 
 
 def load_dishes():
-    """Load dish records from the competition CSV."""
+    """
+    Load dish records from the competition CSV.
+
+    Allergen data is considered verified only when the CSV
+    explicitly contains an allergen_data_verified column
+    with the value true.
+
+    Existing datasets without this column default to unverified.
+    """
 
     if not DISHES_FILE.exists():
         raise FileNotFoundError(
@@ -87,7 +96,21 @@ def load_dishes():
 
         reader = csv.DictReader(file)
 
+        fieldnames = reader.fieldnames or []
+
+        has_verification_column = (
+            "allergen_data_verified" in fieldnames
+        )
+
         for row in reader:
+            allergens = parse_allergens(row.get("allergens"))
+
+            allergen_data_verified = (
+                has_verification_column
+                and parse_bool(row.get("allergen_data_verified"))
+                and bool(allergens)
+            )
+
             dish = {
                 "id": row["id"],
                 "restaurant_id": row["restaurant_id"],
@@ -95,7 +118,8 @@ def load_dishes():
                 "veg_type": row["veg_type"].lower(),
                 "jain_friendly": parse_bool(row["jain_friendly"]),
                 "spice_level": int(row["spice_level"]),
-                "allergens": parse_allergens(row["allergens"]),
+                "allergens": allergens,
+                "allergen_data_verified": allergen_data_verified,
                 "price": float(row["price"]),
                 "prep_minutes": int(row["prep_minutes"]),
                 "rating": float(row["rating"]),
@@ -112,7 +136,6 @@ def validate_dataset(restaurants, dishes):
     restaurant_ids = {r["id"] for r in restaurants}
     dish_ids = {d["id"] for d in dishes}
 
-    # Check expected record counts
     assert len(restaurants) == 120, (
         f"Expected 120 restaurants, found {len(restaurants)}"
     )
@@ -121,7 +144,6 @@ def validate_dataset(restaurants, dishes):
         f"Expected 3000 dishes, found {len(dishes)}"
     )
 
-    # Check duplicate IDs
     assert len(restaurant_ids) == len(restaurants), (
         "Duplicate restaurant IDs found"
     )
@@ -130,10 +152,13 @@ def validate_dataset(restaurants, dishes):
         "Duplicate dish IDs found"
     )
 
-    # Check restaurant references
     for dish in dishes:
         assert dish["restaurant_id"] in restaurant_ids, (
             f"Unknown restaurant ID: {dish['restaurant_id']}"
+        )
+
+        assert isinstance(dish["allergen_data_verified"], bool), (
+            f"Invalid allergen verification status: {dish['id']}"
         )
 
     print("Dataset validation successful!")
@@ -147,9 +172,15 @@ def main():
 
     validate_dataset(restaurants, dishes)
 
+    verified_count = sum(
+        dish["allergen_data_verified"]
+        for dish in dishes
+    )
+
     print("--------------------------------")
     print(f"Restaurants loaded: {len(restaurants)}")
     print(f"Dishes loaded: {len(dishes)}")
+    print(f"Allergen-verified dishes: {verified_count}")
     print("--------------------------------")
 
     print("\nFirst restaurant:")
