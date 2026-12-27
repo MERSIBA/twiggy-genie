@@ -9,11 +9,9 @@ from datetime import datetime, timedelta, timezone
 import jwt
 
 
-# Project database location
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DB_FILE = PROJECT_ROOT / "data" / "twiggy.db"
 
-# JWT configuration
 JWT_SECRET = os.getenv(
     "JWT_SECRET",
     "twiggy-genie-development-secret-change-before-deployment"
@@ -26,16 +24,12 @@ ALLOWED_DIETS = {"veg", "jain", "eggetarian", "nonveg"}
 
 def get_connection():
     DB_FILE.parent.mkdir(parents=True, exist_ok=True)
-
     connection = sqlite3.connect(DB_FILE)
     connection.row_factory = sqlite3.Row
-
     return connection
 
 
 def init_db():
-    """Create the users table if it does not exist."""
-
     with get_connection() as connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -50,9 +44,25 @@ def init_db():
         """)
 
 
-def create_user(diet, allergens, city, budget, address=None):
-    """Create and persist a new user profile."""
+def normalize_allergens(allergens):
+    if not isinstance(allergens, list):
+        raise ValueError("Allergens must be a list.")
 
+    if not all(
+        isinstance(item, str) and item.strip()
+        for item in allergens
+    ):
+        raise ValueError(
+            "Every allergen must be a non-empty string."
+        )
+
+    return sorted({
+        item.strip().lower()
+        for item in allergens
+    })
+
+
+def create_user(diet, allergens, city, budget, address=None):
     diet = diet.strip().lower()
     city = city.strip()
 
@@ -62,26 +72,22 @@ def create_user(diet, allergens, city, budget, address=None):
     if not city:
         raise ValueError("City is required.")
 
-    if isinstance(budget, bool) or not isinstance(budget, (int, float)):
+    if isinstance(budget, bool) or not isinstance(
+        budget, (int, float)
+    ):
         raise ValueError("Budget must be a number.")
 
     if budget <= 0:
         raise ValueError("Budget must be greater than zero.")
 
-    if not isinstance(allergens, list):
-        raise ValueError("Allergens must be a list.")
-
-    if not all(isinstance(item, str) and item.strip() for item in allergens):
-        raise ValueError("Every allergen must be a non-empty string.")
+    normalized_allergens = normalize_allergens(allergens)
 
     user_id = str(uuid.uuid4())
 
     profile = {
         "user_id": user_id,
         "diet": diet,
-        "allergens": json.dumps(
-            sorted({item.strip().lower() for item in allergens})
-        ),
+        "allergens": json.dumps(normalized_allergens),
         "city": city,
         "budget": float(budget),
         "address": address,
@@ -109,8 +115,6 @@ def create_user(diet, allergens, city, budget, address=None):
 
 
 def get_user_by_id(user_id):
-    """Retrieve a user profile from SQLite."""
-
     with get_connection() as connection:
         row = connection.execute(
             "SELECT * FROM users WHERE user_id = ?",
@@ -126,9 +130,97 @@ def get_user_by_id(user_id):
     return user
 
 
-def create_access_token(user_id):
-    """Generate a signed JWT access token."""
+def update_user_profile(user_id, updates):
+    """Update only explicitly supplied profile fields."""
 
+    if not isinstance(updates, dict):
+        raise ValueError("Invalid profile update.")
+
+    allowed_fields = {
+        "diet", "allergens", "city", "budget", "address"
+    }
+
+    if not set(updates).issubset(allowed_fields):
+        raise ValueError("Unsupported profile field.")
+
+    if not updates:
+        return get_user_by_id(user_id)
+
+    validated = {}
+
+    if "diet" in updates:
+        diet = updates["diet"]
+
+        if not isinstance(diet, str):
+            raise ValueError("Diet must be a string.")
+
+        diet = diet.strip().lower()
+
+        if diet not in ALLOWED_DIETS:
+            raise ValueError("Invalid diet preference.")
+
+        validated["diet"] = diet
+
+    if "allergens" in updates:
+        validated["allergens"] = json.dumps(
+            normalize_allergens(updates["allergens"])
+        )
+
+    if "city" in updates:
+        city = updates["city"]
+
+        if not isinstance(city, str) or not city.strip():
+            raise ValueError("City is required.")
+
+        validated["city"] = city.strip()
+
+    if "budget" in updates:
+        budget = updates["budget"]
+
+        if (
+            isinstance(budget, bool)
+            or not isinstance(budget, (int, float))
+            or budget <= 0
+        ):
+            raise ValueError("Budget must be greater than zero.")
+
+        validated["budget"] = float(budget)
+
+    if "address" in updates:
+        address = updates["address"]
+
+        if address is not None:
+            if not isinstance(address, str) or len(address.strip()) < 5:
+                raise ValueError("Address must contain at least 5 characters.")
+            if len(address) > 300:
+                raise ValueError("Address is too long.")
+            address = address.strip()
+
+        validated["address"] = address
+
+    if not validated:
+        return get_user_by_id(user_id)
+
+    columns = list(validated.keys())
+    assignments = ", ".join(
+        f"{column} = ?" for column in columns
+    )
+    values = [validated[column] for column in columns]
+    values.append(user_id)
+
+    with get_connection() as connection:
+        cursor = connection.execute(
+            f"UPDATE users SET {assignments} WHERE user_id = ?",
+            values
+        )
+
+        if cursor.rowcount == 0:
+            raise ValueError("User profile not found.")
+
+    return get_user_by_id(user_id)
+
+
+def create_access_token(user_id):
     now = datetime.now(timezone.utc)
 
     payload = {
@@ -145,8 +237,6 @@ def create_access_token(user_id):
 
 
 def get_user_from_token(token):
-    """Verify a JWT and retrieve its associated user."""
-
     try:
         payload = jwt.decode(
             token,
@@ -165,5 +255,4 @@ def get_user_from_token(token):
         return None
 
 
-# Initialize the database when this module loads
 init_db()

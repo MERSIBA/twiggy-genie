@@ -1,18 +1,19 @@
 
 from contextlib import asynccontextmanager
+from typing import Optional
 
 from app.mcp_server import mcp
 from fastapi import FastAPI, HTTPException, Query, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
-from typing import Optional
 
 from app.data_loader import load_restaurants, load_dishes
 
 from app.services.auth_service import (
     create_user,
-    create_access_token
+    create_access_token,
+    update_user_profile
 )
 from app.services.auth_dependency import get_current_user
 from app.services.agent_service import chat_with_agent
@@ -30,10 +31,6 @@ from app.services.commerce_service import (
 )
 
 
-# --------------------------------------------------
-# APPLICATION INITIALIZATION
-# --------------------------------------------------
-
 mcp_app = mcp.streamable_http_app()
 
 
@@ -50,10 +47,6 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-
-# --------------------------------------------------
-# CORS CONFIGURATION
-# --------------------------------------------------
 
 app.add_middleware(
     CORSMiddleware,
@@ -107,6 +100,18 @@ class EvalTokenRequest(BaseModel):
     )
 
 
+class ProfileUpdateRequest(BaseModel):
+    diet: Optional[str] = None
+    allergens: Optional[list[str]] = None
+    city: Optional[str] = None
+    budget: Optional[float] = Field(default=None, gt=0)
+    address: Optional[str] = Field(
+        default=None,
+        min_length=5,
+        max_length=300
+    )
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=5000)
     conversation_id: Optional[str] = None
@@ -118,7 +123,6 @@ class ChatRequest(BaseModel):
 
 @app.post("/api/eval/token")
 def create_eval_token(request: EvalTokenRequest):
-
     try:
         user = create_user(
             diet=request.diet,
@@ -129,7 +133,6 @@ def create_eval_token(request: EvalTokenRequest):
         )
 
         token = create_access_token(user["user_id"])
-
         return {"token": token}
 
     except ValueError as error:
@@ -141,7 +144,6 @@ def create_eval_token(request: EvalTokenRequest):
 
 @app.get("/api/profile/me")
 def get_my_profile(user: dict = Depends(get_current_user)):
-
     return {
         "user_id": user["user_id"],
         "diet": user["diet"],
@@ -150,6 +152,38 @@ def get_my_profile(user: dict = Depends(get_current_user)):
         "budget": user["budget"],
         "address": user["address"]
     }
+
+
+@app.put("/api/profile/me")
+def update_my_profile(
+    request: ProfileUpdateRequest,
+    user: dict = Depends(get_current_user)
+):
+    try:
+        updates = request.dict(exclude_unset=True)
+
+        updated_user = update_user_profile(
+            user_id=user["user_id"],
+            updates=updates
+        )
+
+        return {
+            "message": "Profile updated successfully",
+            "profile": {
+                "user_id": updated_user["user_id"],
+                "diet": updated_user["diet"],
+                "allergens": updated_user["allergens"],
+                "city": updated_user["city"],
+                "budget": updated_user["budget"],
+                "address": updated_user["address"]
+            }
+        }
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
 
 
 # --------------------------------------------------
@@ -162,7 +196,6 @@ async def chat_api(
     user: dict = Depends(get_current_user),
     credentials: HTTPAuthorizationCredentials = Depends(chat_bearer)
 ):
-
     try:
         return await chat_with_agent(
             message=request.message,
@@ -220,7 +253,6 @@ def get_restaurants(
     open_only: bool = True,
     limit: int = Query(default=20, ge=1, le=120)
 ):
-
     results = restaurants
 
     if city:
@@ -246,7 +278,6 @@ def get_restaurants(
 
 @app.get("/restaurants/{restaurant_id}")
 def get_restaurant(restaurant_id: str):
-
     restaurant = next(
         (
             r for r in restaurants
@@ -266,7 +297,6 @@ def get_restaurant(restaurant_id: str):
 
 @app.get("/restaurants/{restaurant_id}/menu")
 def get_restaurant_menu(restaurant_id: str):
-
     restaurant = next(
         (
             r for r in restaurants
@@ -293,7 +323,6 @@ def get_restaurant_menu(restaurant_id: str):
 
 @app.get("/cart")
 def get_cart_api(user: dict = Depends(get_current_user)):
-
     return get_user_cart(
         user["user_id"],
         dishes
@@ -305,7 +334,6 @@ def add_cart_item_api(
     request: CartItemRequest,
     user: dict = Depends(get_current_user)
 ):
-
     try:
         return add_user_cart_item(
             user=user,
@@ -327,7 +355,6 @@ def remove_cart_item_api(
     dish_id: str,
     user: dict = Depends(get_current_user)
 ):
-
     try:
         return remove_user_cart_item(
             user["user_id"],
@@ -344,7 +371,6 @@ def remove_cart_item_api(
 
 @app.delete("/cart/clear")
 def clear_cart_api(user: dict = Depends(get_current_user)):
-
     return clear_user_cart(user["user_id"])
 
 
@@ -357,7 +383,6 @@ def preview_order_api(
     request: OrderPreviewRequest,
     user: dict = Depends(get_current_user)
 ):
-
     try:
         return create_order_preview(
             user=user,
@@ -384,7 +409,6 @@ def confirm_order_api(
     request: OrderConfirmRequest,
     user: dict = Depends(get_current_user)
 ):
-
     try:
         order = confirm_user_order(
             user_id=user["user_id"],
@@ -415,7 +439,6 @@ def get_order_api(
     order_id: str,
     user: dict = Depends(get_current_user)
 ):
-
     order = get_user_order(
         user["user_id"],
         order_id
@@ -439,7 +462,6 @@ def cancel_order_api(
     order_id: str,
     user: dict = Depends(get_current_user)
 ):
-
     try:
         order = cancel_user_order(
             user["user_id"],
@@ -467,7 +489,6 @@ def advance_order_api(
     order_id: str,
     user: dict = Depends(get_current_user)
 ):
-
     try:
         order = advance_order_status(
             user["user_id"],
