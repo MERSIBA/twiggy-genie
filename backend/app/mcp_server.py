@@ -23,7 +23,11 @@ from app.services.commerce_service import (
 mcp = FastMCP(
     "Twiggy Genie",
     transport_security=TransportSecuritySettings(
-        allowed_hosts=["twiggy-genie-capd.onrender.com"]
+        allowed_hosts=[
+    "twiggy-genie-capd.onrender.com",
+    "127.0.0.1:8001",
+    "localhost:8001",
+]
     )
 )
 

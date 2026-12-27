@@ -34,12 +34,12 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
 
 export default function App() {
   const [profile, setProfile] = useState({
-    diet: "veg",
-    allergens: "peanut",
-    city: "Hyderabad",
-    budget: "3000",
-    address: "",
-  });
+  diet: "veg",
+  allergens: "",
+  city: "Hyderabad",
+  budget: "3000",
+  address: "",
+});
 
   const [token, setToken] = useState("");
   const [conversationId, setConversationId] = useState(null);

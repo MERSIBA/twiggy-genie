@@ -5,8 +5,8 @@
   "successful_responses": 25,
   "failed_responses": 0,
   "response_success_rate_percent": 100.0,
-  "average_tool_calls": 0.84,
-  "average_latency_seconds": 2.492,
+  "average_tool_calls": 1.56,
+  "average_latency_seconds": 6.47,
   "cost_usd": 0,
   "cost_note": "No external LLM API cost measured; agent uses local fallback.",
   "constraint_validation": "Expected constraints are recorded but not independently verified by this response-level runner.",
@@ -23,8 +23,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 10.892,
+      "tool_calls": 2,
+      "latency_seconds": 39.966,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -37,8 +37,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 2.569,
+      "tool_calls": 2,
+      "latency_seconds": 13.543,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -51,8 +51,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 2.869,
+      "tool_calls": 2,
+      "latency_seconds": 3.503,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -65,7 +65,7 @@
       "mode": "local_fallback",
       "task_success": true,
       "tool_calls": 0,
-      "latency_seconds": 0.886,
+      "latency_seconds": 6.173,
       "reply": "I'd be happy to help. Could you tell me which type of food or dish you prefer? For example, biryani, dosa, paneer, or curry."
     },
     {
@@ -77,8 +77,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 1.761,
+      "tool_calls": 2,
+      "latency_seconds": 4.332,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -91,8 +91,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 1.192,
+      "tool_calls": 2,
+      "latency_seconds": 4.145,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -107,7 +107,7 @@
       "mode": "local_fallback",
       "task_success": true,
       "tool_calls": 1,
-      "latency_seconds": 1.425,
+      "latency_seconds": 4.519,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -119,8 +119,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 1.604,
+      "tool_calls": 2,
+      "latency_seconds": 2.752,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -133,8 +133,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 1.478,
+      "tool_calls": 2,
+      "latency_seconds": 1.884,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -147,8 +147,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 1.318,
+      "tool_calls": 2,
+      "latency_seconds": 2.524,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -161,7 +161,7 @@
       "mode": "local_fallback",
       "task_success": true,
       "tool_calls": 0,
-      "latency_seconds": 1.157,
+      "latency_seconds": 2.8,
       "reply": "I'd be happy to help. Could you tell me which type of food or dish you prefer? For example, biryani, dosa, paneer, or curry."
     },
     {
@@ -174,8 +174,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 2.521,
+      "tool_calls": 2,
+      "latency_seconds": 4.621,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -188,8 +188,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 5.703,
+      "tool_calls": 2,
+      "latency_seconds": 10.945,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -204,7 +204,7 @@
       "mode": "local_fallback",
       "task_success": true,
       "tool_calls": 1,
-      "latency_seconds": 2.275,
+      "latency_seconds": 6.641,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -216,8 +216,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 2.557,
+      "tool_calls": 2,
+      "latency_seconds": 3.931,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -230,8 +230,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 1.904,
+      "tool_calls": 2,
+      "latency_seconds": 5.726,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -244,8 +244,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 2.974,
+      "tool_calls": 2,
+      "latency_seconds": 2.359,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -258,7 +258,7 @@
       "mode": "local_fallback",
       "task_success": true,
       "tool_calls": 0,
-      "latency_seconds": 1.067,
+      "latency_seconds": 0.876,
       "reply": "I'd be happy to help. Could you tell me which type of food or dish you prefer? For example, biryani, dosa, paneer, or curry."
     },
     {
@@ -271,8 +271,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 2.409,
+      "tool_calls": 2,
+      "latency_seconds": 6.052,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -285,8 +285,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 2.273,
+      "tool_calls": 2,
+      "latency_seconds": 6.942,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -301,7 +301,7 @@
       "mode": "local_fallback",
       "task_success": true,
       "tool_calls": 1,
-      "latency_seconds": 2.781,
+      "latency_seconds": 6.61,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -313,8 +313,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 2.702,
+      "tool_calls": 2,
+      "latency_seconds": 10.492,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -327,8 +327,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 2.431,
+      "tool_calls": 2,
+      "latency_seconds": 6.04,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -341,8 +341,8 @@
       "status": "success",
       "mode": "local_fallback",
       "task_success": true,
-      "tool_calls": 1,
-      "latency_seconds": 1.94,
+      "tool_calls": 2,
+      "latency_seconds": 3.342,
       "reply": "Error executing tool search_restaurants: Invalid or expired authentication token."
     },
     {
@@ -355,7 +355,7 @@
       "mode": "local_fallback",
       "task_success": true,
       "tool_calls": 0,
-      "latency_seconds": 1.613,
+      "latency_seconds": 1.033,
       "reply": "I'd be happy to help. Could you tell me which type of food or dish you prefer? For example, biryani, dosa, paneer, or curry."
     }
   ]
