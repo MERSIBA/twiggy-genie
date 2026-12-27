@@ -301,50 +301,28 @@ def extract_price_limit(message):
 
 
 def extract_requested_food_words(message):
-    """Extract actual dish-name words, not preferences."""
+    """Extract dish words without restaurant names or ordering instructions."""
+
+    if not isinstance(message, str):
+        return set()
+
+    message = normalize_text(message)
+
+    # Remove restaurant name and everything following "from".
+    message = re.split(r"\bfrom\b", message, maxsplit=1)[0]
 
     ignored_words = {
-        "i", "want", "would", "like", "please",
-        "order", "get", "me", "some", "food",
-        "dish", "dishes", "for", "under", "below", "within",
-        "maximum", "max", "less", "than",
-        "something", "nice", "spicy", "light",
-        "lunch", "dinner", "breakfast",
-        "vegetarian", "restaurant", "restaurants",
-        "find", "recommend", "a", "an", "the",
-        "and", "to", "my", "can", "have",
-        "need", "give", "one", "two", "three",
-        "four", "five", "six", "seven", "eight",
-        "nine", "ten", "rs", "inr",
-        "quantity", "plates", "plate", "pieces",
-        "piece", "orders", "without", "dairy",
-        "gluten", "free", "peanut", "peanuts",
-        "soy", "egg", "eggs", "shellfish",
-        "tree", "nut", "nuts", "arrives",
-        "arrive", "minutes", "minute", "mins",
-        "jain", "nonveg", "non", "veg",
-        "whatever", "they", "recommend",
-        "chinese", "indian", "food",
-        "allergic", "allergy", "allergies",
-        "am", "is", "are", "to",
-        "safe", "safely", "suggest", "suggestion",
-        "suggestions", "verified", "contain",
-        "contains", "containing", "allergen",
-        "allergens", "only", "show", "suitable",
-        "do", "does", "not", "that", "as",
-        "hyderabad", "city", "options",
-        "search", "available", "free"
+        "order", "please", "get", "me", "give",
+        "want", "would", "like", "one", "two",
+        "three", "a", "an", "the"
     }
-
-    words = set(normalize_text(message).split())
 
     return {
         normalize_word(word)
-        for word in words
-        if word not in ignored_words
-        and not word.isdigit()
+        for word in message.split()
+        if normalize_word(word) not in ignored_words
+        and not normalize_word(word).isdigit()
     }
-
 
 def parse_allergens(value):
     """Normalize allergen data from lists or strings."""
@@ -619,21 +597,30 @@ def find_dish_matches(message, dishes, user):
 
     requested_words = extract_requested_food_words(message)
 
+    # Remove restaurant/order-related words from dish matching.
+    ignored_words = {
+        "order", "from", "restaurant", "please",
+        "get", "me", "give", "want", "would",
+        "like", "one", "two", "three"
+    }
+
+    requested_words = {
+        normalize_word(word)
+        for word in requested_words
+        if normalize_word(word) not in ignored_words
+        and not normalize_word(word).isdigit()
+    }
+
     price_limit = extract_price_limit(message)
 
     eligible = get_dietary_eligible_dishes(
-        dishes,
-        user,
-        message
+        dishes, user, message
     )
 
     matches = []
 
     for dish in eligible:
-
-        dish_name = normalize_text(
-            dish.get("name", "")
-        )
+        dish_name = normalize_text(dish.get("name", ""))
 
         dish_words = {
             normalize_word(word)
@@ -652,6 +639,28 @@ def find_dish_matches(message, dishes, user):
             continue
 
         matches.append(dish)
+
+    def recommendation_score(dish):
+        price = get_dish_price(dish) or 0
+
+        try:
+            rating = float(dish.get("rating", 0))
+        except (TypeError, ValueError):
+            rating = 0
+
+        try:
+            prep = float(dish.get("prep_minutes", 999))
+        except (TypeError, ValueError):
+            prep = 999
+
+        if "light" in message.lower():
+            return (prep, price, -rating)
+
+        return (-rating, price, prep)
+
+    matches.sort(key=recommendation_score)
+
+    return matches
 
     def recommendation_score(dish):
 
